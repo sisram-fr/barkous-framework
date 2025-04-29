@@ -7,7 +7,10 @@ import fr.sisram.barkousframework.batch.core.configuration.BatchConfiguration;
 import fr.sisram.barkousframework.batch.core.configuration.BatchConfigurationProperties;
 import fr.sisram.barkousframework.batch.core.controller.FakeJobExecutionController;
 import fr.sisram.barkousframework.batch.core.tasklet.DownloadTasklet;
-
+import java.io.File;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.nio.file.Paths;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.batch.core.StepContribution;
@@ -22,13 +25,7 @@ import org.springframework.test.context.ContextConfiguration;
 import org.springframework.test.context.TestExecutionListeners;
 import org.springframework.test.context.support.DependencyInjectionTestExecutionListener;
 import org.springframework.test.context.support.DirtiesContextTestExecutionListener;
-import org.springframework.util.ResourceUtils;
 import org.springframework.web.servlet.config.annotation.EnableWebMvc;
-
-import java.io.File;
-import java.nio.file.Files;
-import java.nio.file.Path;
-import java.nio.file.Paths;
 
 @SpringBootTest(classes = {BatchServiceTest.class, FakeJobExecutionController.class})
 @ComponentScan(
@@ -49,14 +46,20 @@ import java.nio.file.Paths;
 public class DownloadTaskletTest {
 
     private DownloadTasklet downloadTasklet;
-    private final String testUrl = "https://upload.wikimedia.org/wikipedia/fr/thumb/2/2e/Java_Logo.svg/1200px-Java_Logo.svg.png";
+    private final String testUrl =
+            "https://upload.wikimedia.org/wikipedia/fr/thumb/2/2e/Java_Logo.svg/1200px-Java_Logo.svg.png";
 
     private Path tempDir;
 
     @BeforeEach
     void setUp() throws Exception {
         tempDir = Files.createTempDirectory("test-download-dir");
-        downloadTasklet = new DownloadTasklet(testUrl, Paths.get(tempDir.toString(), "test.png").toString() , "token", false);
+        downloadTasklet =
+                new DownloadTasklet(
+                        testUrl,
+                        Paths.get(tempDir.toString(), "test.png").toString(),
+                        "token",
+                        false);
     }
 
     @Test

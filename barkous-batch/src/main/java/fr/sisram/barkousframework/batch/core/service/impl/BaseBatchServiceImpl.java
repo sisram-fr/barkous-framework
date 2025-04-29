@@ -17,7 +17,6 @@ import fr.sisram.barkousframework.batch.core.model.job.JobSummary;
 import fr.sisram.barkousframework.batch.core.service.BatchService;
 import fr.sisram.barkousframework.exceptions.contract.InfrastructureException;
 import fr.sisram.barkousframework.exceptions.contract.errorpayload.AlertLevel;
-
 import java.lang.reflect.ParameterizedType;
 import java.text.MessageFormat;
 import java.util.*;

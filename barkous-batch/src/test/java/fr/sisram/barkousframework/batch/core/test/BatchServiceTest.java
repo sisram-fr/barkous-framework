@@ -6,7 +6,7 @@ import fr.sisram.barkousframework.batch.core.configuration.BatchConfiguration;
 import fr.sisram.barkousframework.batch.core.configuration.BatchConfigurationProperties;
 import fr.sisram.barkousframework.batch.core.controller.FakeJobExecutionController;
 import fr.sisram.barkousframework.batch.core.service.FakeBatchService;
-
+import java.util.List;
 import org.junit.jupiter.api.Test;
 import org.springframework.batch.test.context.SpringBatchTest;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -19,8 +19,6 @@ import org.springframework.test.context.TestExecutionListeners;
 import org.springframework.test.context.support.DependencyInjectionTestExecutionListener;
 import org.springframework.test.context.support.DirtiesContextTestExecutionListener;
 import org.springframework.web.servlet.config.annotation.EnableWebMvc;
-
-import java.util.List;
 
 @SpringBootTest(classes = {BatchServiceTest.class, FakeJobExecutionController.class})
 @ComponentScan(
@@ -38,14 +36,13 @@ import java.util.List;
     DirtiesContextTestExecutionListener.class
 })
 @DirtiesContext(classMode = DirtiesContext.ClassMode.AFTER_CLASS)
-
 public class BatchServiceTest {
     @Autowired private FakeBatchService fakeBatchService;
 
     @Test
     void shouldReturnJobStatus() throws Exception {
         List<String> jobs = fakeBatchService.getJobNames();
-        assertTrue(jobs.stream().anyMatch(item-> item.equalsIgnoreCase("import")));
-        assertTrue(jobs.stream().anyMatch(item-> item.equalsIgnoreCase("export-")));
+        assertTrue(jobs.stream().anyMatch(item -> item.equalsIgnoreCase("import")));
+        assertTrue(jobs.stream().anyMatch(item -> item.equalsIgnoreCase("export")));
     }
 }

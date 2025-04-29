@@ -1,16 +1,12 @@
 <a id="readme-top"></a>
 <!-- PROJECT SHIELDS -->
-[![Contributors][contributors-shield]][contributors-url]
-[![Forks][forks-shield]][forks-url]
-[![Stargazers][stars-shield]][stars-url]
-[![Issues][issues-shield]][issues-url]
-[![MIT License][license-shield]][license-url]
 [![LinkedIn][linkedin-shield]][linkedin-url]
-
+[![Quality gate][sonarqube-shield]][sonarqube-url]
+[![Build Status][jenkins-shield]][jenkins-url]
 <!-- PROJECT LOGO -->
 <br />
 <div align="center">
-  <a href="https://github.com/mslasram/barkous-framework">
+  <a href="https://github.com/sisram-fr/barkous-framework">
     <img src="images/barkous-framework-logo.png" alt="Logo" width="80" height="80">
   </a>
 
@@ -20,13 +16,13 @@
     The barkous Framework is built on top of Spring Boot Framework and uses Spring Security.
     It is based on an Onion Architecture and can be re-used for almost all the business cases.
     <br />
-    <a href="https://github.com/mslasram/barkous-framework"><strong>Explore the docs »</strong></a>
+    <a href="https://github.com/sisram-fr/barkous-framework"><strong>Explore the docs »</strong></a>
     <br />
     <br />
     ·
-    <a href="https://github.com/mslasram/barkous-framework/issues/new?labels=bug&template=bug-report---.md">Report Bug</a>
+    <a href="https://github.com/sisram-fr/barkous-framework/issues/new?labels=bug&template=bug-report---.md">Report Bug</a>
     ·
-    <a href="https://github.com/mslasram/barkous-framework/issues/new?labels=enhancement&template=feature-request---.md">Request Feature</a>
+    <a href="https://github.com/sisram-fr/barkous-framework/issues/new?labels=enhancement&template=feature-request---.md">Request Feature</a>
   </p>
 </div>
 
@@ -78,11 +74,10 @@ To get a local copy up and running follow these simple example steps.
 
 ### Prerequisites
 
-You need to install : 
+You need to install :
 
 * JDK 17
 * Apache Maven
-
 
 <!-- USAGE EXAMPLES -->
 
@@ -98,8 +93,7 @@ _Under construction_
 
 - [ ] First Version
 
-
-See the [open issues](https://github.com/mslasram/barkous-framework/issues) for a full list of proposed features (and
+See the [open issues](https://github.com/sisram-fr/barkous-framework/issues) for a full list of proposed features (and
 known issues).
 
 <p align="right">(<a href="#readme-top">back to top</a>)</p>
@@ -127,8 +121,8 @@ Don't forget to give the project a star! Thanks again!
 
 ### Top contributors:
 
-<a href="https://github.com/mslasram/barkous-framework/graphs/contributors">
-  <img src="https://contrib.rocks/image?repo=mslasram/barkous-framework" alt="contrib.rocks image" />
+<a href="https://github.com/sisram-fr/barkous-framework/graphs/contributors">
+  <img src="https://contrib.rocks/image?repo=sisram-fr/barkous-framework" alt="contrib.rocks image" />
 </a>
 
 <!-- LICENSE -->
@@ -139,7 +133,7 @@ Don't forget to give the project a star! Thanks again!
 
 Said LASRAM - lasram.said@gmail.com
 
-Project Link: [https://github.com/mslasram/barkous-framework](https://github.com/mslasram/barkous-framework)
+Project Link: [https://github.com/sisram-fr/barkous-framework](https://github.com/sisram-fr/barkous-framework)
 
 <p align="right">(<a href="#readme-top">back to top</a>)</p>
 
@@ -150,25 +144,16 @@ Project Link: [https://github.com/mslasram/barkous-framework](https://github.com
 <!-- MARKDOWN LINKS & IMAGES -->
 <!-- https://www.markdownguide.org/basic-syntax/#reference-style-links -->
 
-[contributors-shield]: https://img.shields.io/github/contributors/github_username/repo_name.svg?style=for-the-badge
-
-[contributors-url]: https://github.com/mslasram/barkous-framework/graphs/contributors
-
-[forks-shield]: https://img.shields.io/github/forks/github_username/repo_name.svg?style=for-the-badge
-
-[forks-url]: https://github.com/mslasram/barkous-framework/network/members
-
-[stars-shield]: https://img.shields.io/github/stars/github_username/repo_name.svg?style=for-the-badge
-
-[stars-url]: https://github.com/mslasram/barkous-framework/stargazers
-
-[issues-shield]: https://img.shields.io/github/issues/github_username/repo_name.svg?style=for-the-badge
-
-[issues-url]: https://github.com/mslasram/barkous-framework/issues
-
 [license-shield]: https://img.shields.io/github/license/github_username/repo_name.svg?style=for-the-badge
 
-[license-url]: https://github.com/mslasram/barkous-framework/blob/master/LICENSE.txt
+[license-url]: https://github.com/sisram-fr/barkous-framework/blob/master/LICENSE.txt
+
+[sonarqube-shield]: https://sonarqube.sqidram.com/api/project_badges/quality_gate?project=fr.sisram.barkousframework%3Abarkousframework-parent&token=REMOVED_BADGE_TOKEN
+
+[sonarqube-url]: https://sonarqube.sqidram.com/dashboard?id=fr.sisram.barkousframework%3Abarkousframework-parent
+
+[jenkins-shield]: https://jenkins.sqidram.com/buildStatus/icon?job=barkous-framework%2Fmain
+[jenkins-url]: https://jenkins.sqidram.com/job/barkous-framework/
 
 [linkedin-shield]: https://img.shields.io/badge/-LinkedIn-black.svg?style=for-the-badge&logo=linkedin&colorB=555
 

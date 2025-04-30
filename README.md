@@ -1,28 +1,26 @@
 <a id="readme-top"></a>
 <!-- PROJECT SHIELDS -->
-[![LinkedIn][linkedin-shield]][linkedin-url]
 [![Quality gate][sonarqube-shield]][sonarqube-url]
 [![Build Status][jenkins-shield]][jenkins-url]
+
 <!-- PROJECT LOGO -->
 <br />
 <div align="center">
   <a href="https://github.com/sisram-fr/barkous-framework">
-    <img src="images/barkous-framework-logo.png" alt="Logo" width="80" height="80">
+    <img src="images/barkous-framework-logo.png" alt="Logo" width="200" height="200">
   </a>
 
 <h3 align="center">barkous Framework</h3>
 
   <p align="center">
-    The barkous Framework is built on top of Spring Boot Framework and uses Spring Security.
+    The Barkous Framework is built on top of Spring Boot Framework and uses Spring Security.
     It is based on an Onion Architecture and can be re-used for almost all the business cases.
     <br />
     <a href="https://github.com/sisram-fr/barkous-framework"><strong>Explore the docs »</strong></a>
     <br />
     <br />
-    ·
-    <a href="https://github.com/sisram-fr/barkous-framework/issues/new?labels=bug&template=bug-report---.md">Report Bug</a>
-    ·
-    <a href="https://github.com/sisram-fr/barkous-framework/issues/new?labels=enhancement&template=feature-request---.md">Request Feature</a>
+    ·<a href="https://github.com/sisram-fr/barkous-framework/issues/new?labels=bug&template=bug-report---.md">Report Bug</a>
+    ·<a href="https://github.com/sisram-fr/barkous-framework/issues/new?labels=enhancement&template=feature-request---.md">Request Feature</a>
   </p>
 </div>
 
@@ -63,8 +61,6 @@
 
 <p align="right">(<a href="#readme-top">back to top</a>)</p>
 
-
-
 <!-- GETTING STARTED -->
 
 ## Getting Started
@@ -76,7 +72,7 @@ To get a local copy up and running follow these simple example steps.
 
 You need to install :
 
-* JDK 17
+* JDK 21
 * Apache Maven
 
 <!-- USAGE EXAMPLES -->
@@ -96,10 +92,6 @@ _Under construction_
 See the [open issues](https://github.com/sisram-fr/barkous-framework/issues) for a full list of proposed features (and
 known issues).
 
-<p align="right">(<a href="#readme-top">back to top</a>)</p>
-
-
-
 <!-- CONTRIBUTING -->
 
 ## Contributing
@@ -117,13 +109,6 @@ Don't forget to give the project a star! Thanks again!
 4. Push to the Branch (`git push origin feature/AmazingFeature`)
 5. Open a Pull Request
 
-<p align="right">(<a href="#readme-top">back to top</a>)</p>
-
-### Top contributors:
-
-<a href="https://github.com/sisram-fr/barkous-framework/graphs/contributors">
-  <img src="https://contrib.rocks/image?repo=sisram-fr/barkous-framework" alt="contrib.rocks image" />
-</a>
 
 <!-- LICENSE -->
 
@@ -131,15 +116,11 @@ Don't forget to give the project a star! Thanks again!
 
 ## Contact
 
-Said LASRAM - lasram.said@gmail.com
+Said LASRAM
 
 Project Link: [https://github.com/sisram-fr/barkous-framework](https://github.com/sisram-fr/barkous-framework)
 
-<p align="right">(<a href="#readme-top">back to top</a>)</p>
-
-
-
-<p align="right">(<a href="#readme-top">back to top</a>)</p>
+Social Link: [![LinkedIn][linkedin-shield]][linkedin-url]
 
 <!-- MARKDOWN LINKS & IMAGES -->
 <!-- https://www.markdownguide.org/basic-syntax/#reference-style-links -->
@@ -167,7 +148,7 @@ Project Link: [https://github.com/sisram-fr/barkous-framework](https://github.co
 
 [spring-security-url]: https://spring.io/projects/spring-security
 
-[java]: https://img.shields.io/badge/JDK&nbsp;17-DD0031?style=for-the-badge&logo=eclipseadoptium&logoColor=#FF1464
+[java]: https://img.shields.io/badge/JDK&nbsp;21-DD0031?style=for-the-badge&logo=eclipseadoptium&logoColor=#FF1464
 
 [java-url]: https://java.com/
 

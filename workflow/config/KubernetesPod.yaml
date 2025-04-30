@@ -9,7 +9,7 @@ spec:
       image: jenkins/inbound-agent:latest
       args: ['\$(JENKINS_SECRET)', '\$(JENKINS_NAME)']
     - name: build
-      image: maven:3.9.9-amazoncorretto-17
+      image: maven:3.9.9-amazoncorretto-21
       command: ['cat']
       tty: true
 ...

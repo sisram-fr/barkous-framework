@@ -8,14 +8,14 @@ pipeline {
                   kind: Pod
                   metadata:
                     labels:
-                      some-label: maven-jdk17-jnlp-jenkins
+                      some-label: maven-jdk21-jnlp-jenkins
                   spec:
                     containers:
                       - name: jnlp
                         image: jenkins/inbound-agent:latest
                         args: ['\$(JENKINS_SECRET)', '\$(JENKINS_NAME)']
-                      - name: maven-jdk17
-                        image: maven:3.9.9-amazoncorretto-17
+                      - name: maven-jdk21
+                        image: maven:3.9.9-amazoncorretto-21
                         command: ['cat']
                         tty: true"""
         }
@@ -23,7 +23,7 @@ pipeline {
     stages {
         stage('🧰 Check Configuration') {
             steps {
-                container('maven-jdk17') {
+                container('maven-jdk21') {
                     sh 'java -version'
                     sh 'mvn -v'
                 }
@@ -32,7 +32,7 @@ pipeline {
 
         stage("🔨 Maven Build") {
             steps {
-                container('maven-jdk17') {
+                container('maven-jdk21') {
                     sh 'mvn clean install'
                 }
             }
@@ -40,7 +40,7 @@ pipeline {
 
         stage('💡 Sonar Analysis') {
             steps {
-                container('maven-jdk17') {
+                container('maven-jdk21') {
                     withSonarQubeEnv(installationName: "SonarQube") {
                     withCredentials([usernamePassword(credentialsId: 'SonaQube_Token', passwordVariable: 'PASSWORD_VAR', usernameVariable: 'USERNAME_VAR')])
                        {

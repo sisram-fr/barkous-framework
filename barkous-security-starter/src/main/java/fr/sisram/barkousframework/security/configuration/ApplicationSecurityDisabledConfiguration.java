@@ -39,7 +39,7 @@ public class ApplicationSecurityDisabledConfiguration {
 
         boolean checkAuth = securityConfigurationProperties.isAuthEnabled();
         log.info(
-                "Configuring HTTP Security, MobileSSO Checks Enabled: {}",
+                "Configuring HTTP Security, Authentication Checks Enabled: {}",
                 BooleanUtils.toStringOnOff(checkAuth).toUpperCase());
 
         httpSecurity

@@ -103,11 +103,11 @@ public class ApplicationSecurityEnabledConfiguration {
             AuthenticationFailureHandler authenticationFailureHandler,
             BarkousUserDetailsAuthenticationProvider barkousUserDetailsAuthenticationProvider)
             throws Exception {
-        log.info("Configuring Authentication Manager");
+        log.info("Configuring API Filter Chain");
 
         boolean checkAuth = securityConfigurationProperties.isAuthEnabled();
         log.info(
-                "Configuring HTTP Security, MobileSSO Checks Enabled: {}",
+                "Configuring HTTP Security, Authentication Checks Enabled: {}",
                 BooleanUtils.toStringOnOff(checkAuth).toUpperCase());
 
         log.debug("Security protected urls pattern = {}", PROTECTED_URLS);

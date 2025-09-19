@@ -49,7 +49,8 @@
         <module>barkous-security-starter</module>
         <module>barkous-core-starter</module>
         <module>barkous-rest-client</module>
-        <module>barkous-batch</module>
+        <module>barkous-batch-starter</module>
+        <module>example</module>
     </modules>
     <!-- Dependencies non-managed by Spring Boot -->
     <dependencyManagement>
@@ -102,7 +103,7 @@
             </dependency>
             <dependency>
                 <groupId>fr.sisram.barkousframework</groupId>
-                <artifactId>barkous-batch</artifactId>
+                <artifactId>barkous-batch-starter</artifactId>
                 <version>${revision}</version>
             </dependency>
             <dependency>

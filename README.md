@@ -322,29 +322,69 @@ automatically if needed.
 
 ## Continuous integration
 
-GitHub Actions run on every push to `main` and every pull request:
+GitHub Actions check every pull request and every push to `main`:
 
-| Workflow | Job | What it checks |
-|----------|-----|----------------|
-| Build | Format | `./gradlew spotlessCheck` (fix with `spotlessApply`) |
-| Build | Build and tests | `./gradlew build`: tests, integration tests, architecture rules |
-| Security | Secrets | [gitleaks](https://github.com/gitleaks/gitleaks) with `.gitleaks.toml` |
-| Security | Static analysis | [Semgrep](https://semgrep.dev), Java and OWASP Top 10 rules, fails on any finding |
-| Security | New dependencies | on pull requests of a public repository, refuses a dependency with a high vulnerability |
-| Security | Known vulnerabilities | OWASP Dependency-Check, fails from CVSS 7; also every Monday |
+```mermaid
+flowchart LR
+    PR["Pull request<br/>to main"] --> B["Build<br/>format, tests, coverage,<br/>Semgrep, new dependencies"]
+    PR --> S["Secrets<br/>gitleaks on the new commits"]
+    B --> R["Quality report<br/>run summary + PR comment"]
+    B --> G{"CI gate"}
+    S --> G
+    G -->|"all green"| M["Merge"]
+```
 
-The reports of Semgrep and OWASP are kept as artifacts of each run. When the repository is public,
-they also appear in the **Security** tab (code scanning is free for public repositories only).
-Files Semgrep must skip go in `.semgrepignore`. OWASP needs a free
-[NVD API key](https://nvd.nist.gov/developers/request-an-api-key) in the `NVD_API_KEY` secret of
-the repository. False positives go in `config/dependency-check-suppressions.xml`, with a reason.
+| Workflow | Job | What it checks | Blocks |
+|----------|-----|----------------|--------|
+| Build | Format | `./gradlew spotlessCheck` (fix with `spotlessApply`) | yes |
+| Build | Build and tests | `./gradlew build`: tests, integration tests, architecture rules | yes |
+| Build | Coverage of the new code | pull request only: 80% of the changed lines are tested ([diff-cover](https://github.com/Bachmann1234/diff_cover)) | yes |
+| Build | Static analysis | [Semgrep](https://semgrep.dev): Java, FindSecBugs, secrets, OWASP Top 10, GitHub Actions rules | new ERROR and WARNING findings only |
+| Build | New dependencies | pull request of a public repository: no dependency with a high vulnerability | yes |
+| Build | Quality report | joins every result in the run summary and in one pull request comment | no |
+| Secrets | gitleaks | the commits of each push, on every branch, and of each pull request | yes |
+| CI gate | CI gate | the branch name, then waits for every other check | yes |
+| Security | every Monday | gitleaks on the whole history, full Semgrep report | yes |
+| Security | Known vulnerabilities | OWASP Dependency-Check, fails from CVSS 7; on each push to `main` and every Monday | yes |
+
+### Pull request rules
+
+- `main` only changes through a pull request. It cannot be deleted or force-pushed.
+- The branch is named `<type>/<description>`, in lower case. Types: `feat`, `fix`, `hotfix`,
+  `chore`, `docs`, `refactor`, `test`, `perf`, `ci`, `build`, `release`. For instance:
+  `fix/search-limit`. Dependabot branches are accepted as they are.
+- The only required check is **CI gate**. It waits for all the other checks and fails when one of
+  them fails, so a new workflow is required without changing the rules.
+- Every review comment must be resolved. Merge with squash or rebase: the history stays linear.
+
+These rules live in [`.github/rulesets/main.json`](.github/rulesets/main.json). Import them once in
+**Settings > Rules > Rulesets > New ruleset > Import a ruleset**, or with the GitHub CLI:
+
+```sh
+gh api repos/sisram-fr/barkous-framework/rulesets --method POST --input .github/rulesets/main.json
+```
+
+Rulesets are free on public repositories (a private repository needs a paid plan).
+
+### Reports and false positives
+
+- Every report is kept as an artifact of the run. When the repository is public, Semgrep and OWASP
+  also appear in the **Security** tab (code scanning is free for public repositories only).
+- Semgrep: skip a file in `.semgrepignore`; a false positive gets a `nosemgrep` comment with the
+  reason.
+- gitleaks: local test data is allowed in `.gitleaks.toml`; an old secret, already revoked, goes in
+  `.gitleaksignore` with its fingerprint; a false positive gets a `gitleaks:allow` comment.
+- OWASP needs a free [NVD API key](https://nvd.nist.gov/developers/request-an-api-key) in the
+  `NVD_API_KEY` secret of the repository. False positives go in
+  `config/dependency-check-suppressions.xml`, with a reason.
 
 Locally:
 
 ```sh
-gitleaks dir . --config .gitleaks.toml
-docker run --rm -v "$PWD:/src" -w /src semgrep/semgrep:1.185.0 \
-  semgrep scan --config p/java --config p/owasp-top-ten --metrics=off --error
+gitleaks git . --config .gitleaks.toml
+pipx install semgrep==1.185.0
+semgrep scan --config p/default --config p/java --config p/findsecbugs --config p/secrets \
+  --config p/owasp-top-ten --metrics=off
 NVD_API_KEY=... ./gradlew dependencyCheckAggregate   # report in build/reports
 ```
 
@@ -352,8 +392,9 @@ Actions are pinned by commit SHA; Dependabot keeps them and the dependencies up 
 
 ## Contributing
 
-Ideas and fixes are welcome: open an issue, or fork the project and send a pull request from a
-feature branch.
+Ideas and fixes are welcome: open an issue, or fork the project and send a pull request. Follow
+the [pull request rules](#pull-request-rules): a branch named `<type>/<description>`, tests for the
+new code, and the checklist of the pull request template.
 
 ## Contact
 

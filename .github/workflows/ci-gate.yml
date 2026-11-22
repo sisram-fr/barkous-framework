@@ -1,0 +1,49 @@
+# The only check that the ruleset of main requires (.github/rulesets/main.json, to import in
+# GitHub). It checks the name of the branch, then waits for every other check of the commit and
+# fails when one of them failed. So a new workflow is required without changing the ruleset.
+name: CI gate
+
+on:
+  pull_request:
+    branches: [main]
+
+permissions:
+  checks: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  gate:
+    name: CI gate
+    runs-on: ubuntu-24.04
+    timeout-minutes: 90
+    steps:
+      # <type>/<description>, with the types of the commit messages.
+      # The branches of Dependabot are accepted as they are.
+      - name: Branch name
+        env:
+          BRANCH: ${{ github.head_ref }}
+        run: |
+          pattern='^(feat|fix|hotfix|chore|docs|refactor|test|perf|ci|build|release)/[a-z0-9._-]+$'
+          if [[ "$BRANCH" =~ $pattern ]] || [[ "$BRANCH" =~ ^dependabot/ ]]; then exit 0; fi
+          echo "::error::Branch \"$BRANCH\" does not follow <type>/<description in lower case>. Types: feat, fix, hotfix, chore, docs, refactor, test, perf, ci, build, release. For instance: fix/search-limit"
+          exit 1
+
+      - name: Wait for the other checks
+        env:
+          GH_TOKEN: ${{ github.token }}
+          SHA: ${{ github.event.pull_request.head.sha }}
+        run: |
+          checks() {
+            gh api "repos/$GITHUB_REPOSITORY/commits/$SHA/check-runs?per_page=100" \
+              -q "[.check_runs[] | select(.name != \"CI gate\") | $1] | length"
+          }
+          # Gives the workflows of the same pull request the time to create their checks
+          sleep 30
+          while [ "$(checks 'select(.status != "completed")')" != 0 ]; do sleep 30; done
+          gh api "repos/$GITHUB_REPOSITORY/commits/$SHA/check-runs?per_page=100" \
+            -q '.check_runs[] | select(.name != "CI gate") | "\(.conclusion)\t\(.name)"'
+          failed=$(checks 'select(.conclusion | IN("failure", "cancelled", "timed_out", "action_required"))')
+          [ "$failed" = 0 ]

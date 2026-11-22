@@ -1,10 +1,12 @@
-# Build: code format, compilation, unit and integration tests, architecture rules.
+# Build: format, tests and coverage, static analysis, new dependencies, then one quality report.
+# The report goes to the run summary and to a comment on the pull request, updated on each run.
 name: Build
 
 on:
   push:
     branches: [main]
   pull_request:
+    branches: [main]
   workflow_dispatch:
 
 permissions:
@@ -15,10 +17,16 @@ concurrency:
   group: ${{ github.workflow }}-${{ github.ref }}
   cancel-in-progress: true
 
+env:
+  REPORT_DIR: ${{ github.workspace }}/ci-report
+  REPORT: python3 ${{ github.workspace }}/.github/scripts/ci_report.py
+  # Minimum % of the lines changed by a pull request that the tests must cover (diff-cover, blocks)
+  NEW_CODE_COVERAGE: 80
+
 jobs:
   format:
     name: Format (Spotless)
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     timeout-minutes: 15
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -27,30 +35,142 @@ jobs:
           distribution: temurin
           java-version: 25
       - uses: gradle/actions/setup-gradle@8da46b539cd8fe6ab27ca75128919a18d757604c # v6.4.1
-      - name: Check the format
-        run: ./gradlew spotlessCheck
-      - name: How to fix
-        if: failure()
-        run: echo "::error::Code is not formatted. Run ./gradlew spotlessApply and commit the result."
+        with:
+          add-job-summary: on-failure
 
-  build:
+      - name: Check the format
+        id: spotless
+        continue-on-error: true
+        run: ./gradlew spotlessCheck
+
+      - name: Section of the quality report
+        if: always()
+        env:
+          OUTCOME: ${{ steps.spotless.outcome == 'success' && '0' || '1' }}
+        run: |
+          mkdir -p "$REPORT_DIR"
+          $REPORT spotless "$OUTCOME" > "$REPORT_DIR/10-format.md"
+
+      - name: Keep the section
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: ci-report-format
+          path: ci-report/
+          retention-days: 7
+
+      - name: Code is not formatted
+        if: steps.spotless.outcome == 'failure'
+        run: |
+          echo "::error::Code is not formatted. Run ./gradlew spotlessApply and commit the result."
+          exit 1
+
+  test:
     name: Build and tests
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     timeout-minutes: 30
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0 # diff-cover compares the pull request with its target branch
       - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
         with:
           distribution: temurin
           java-version: 25
       - uses: gradle/actions/setup-gradle@8da46b539cd8fe6ab27ca75128919a18d757604c # v6.4.1
-      # The format is checked by the job above
+        with:
+          add-job-summary: on-failure
+
+      # Compilation, unit and integration tests, architecture rules, JaCoCo reports.
+      # The format is checked by the job above.
       - name: Build
         run: ./gradlew build -x spotlessCheck
-      - name: Keep the test reports
-        if: failure()
+
+      # Blocks a pull request whose changed lines are covered below NEW_CODE_COVERAGE %
+      - name: Coverage of the new code (diff-cover)
+        if: github.event_name == 'pull_request'
+        env:
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+        run: |
+          pipx install diff-cover==10.5.1
+          mapfile -t reports < <(find . -path '*/build/reports/jacoco/test/jacocoTestReport.xml' -not -path './buildSrc/*')
+          diff-cover "${reports[@]}" \
+            --src-roots barkous-kernel/src/main/java barkous-spring-boot-starter/src/main/java \
+              barkous-archunit/src/main/java example/student/src/main/java \
+            --compare-branch "$BASE_SHA" --format json:diff-cover.json \
+            --fail-under "$NEW_CODE_COVERAGE" -q
+
+      - name: Sections of the quality report
+        if: always()
+        run: |
+          mkdir -p "$REPORT_DIR"
+          $REPORT junit '**/build/test-results/**/*.xml' > "$REPORT_DIR/20-tests.md"
+          $REPORT jacoco '**/build/reports/jacoco/test/jacocoTestReport.xml' > "$REPORT_DIR/30-coverage.md"
+          if [ -f diff-cover.json ]; then
+            $REPORT diffcover diff-cover.json "$NEW_CODE_COVERAGE" > "$REPORT_DIR/35-new-code-coverage.md"
+          fi
+
+      - name: Keep the sections
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: ci-report-tests
+          path: ci-report/
+          retention-days: 7
+
+      - name: Keep the test and coverage reports
+        if: always()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: test-reports
-          path: "**/build/reports/tests/"
+          path: |
+            **/build/reports/tests/
+            **/build/reports/jacoco/test/html/
           retention-days: 7
+
+  semgrep:
+    permissions:
+      contents: read
+      security-events: write
+      actions: read
+    uses: ./.github/workflows/_semgrep.yml
+
+  dependency-review:
+    name: New dependencies
+    # Dependency review is free for public repositories only
+    if: github.event_name == 'pull_request' && github.event.repository.visibility == 'public'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: read
+      pull-requests: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      # Refuses a pull request that adds a dependency with a high or critical vulnerability
+      - uses: actions/dependency-review-action@bbc44d14a204704ccc493733616cd1e93a0321ec # v5.0.1
+        with:
+          fail-on-severity: high
+          comment-summary-in-pr: on-failure
+
+  report:
+    name: Quality report
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    needs: [format, test, semgrep]
+    if: always()
+    permissions:
+      contents: read
+      pull-requests: write # the report comment
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          sparse-checkout: .github/scripts
+      - uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c # v8.0.1
+        with:
+          pattern: ci-report-*
+          path: ci-report
+          merge-multiple: true
+      - name: Report
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+        run: $REPORT merge ci-report Build

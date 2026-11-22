@@ -1,5 +1,0 @@
-fr.sisram.barkousframework.core.BarkousCoreConfiguration
-fr.sisram.barkousframework.security.model.SecurityConfigurationProperties
-fr.sisram.barkousframework.security.configuration.ApplicationGlobalSecurityConfiguration
-fr.sisram.barkousframework.security.configuration.ApplicationSecurityDisabledConfiguration
-fr.sisram.barkousframework.security.configuration.ApplicationSecurityEnabledConfiguration

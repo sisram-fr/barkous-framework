@@ -1,0 +1,18 @@
+# Secret scanning: https://github.com/gitleaks/gitleaks
+# Run locally: gitleaks dir . --config .gitleaks.toml
+title = "Barkous framework"
+
+[extend]
+useDefault = true
+
+[allowlist]
+description = "Local-only development fixtures, never used outside a developer machine"
+paths = [
+  '''example/keycloak/barkous-realm\.json''',
+  '''example/compose\.yaml''',
+  '''example/.*/application-local\.ya?ml''',
+]
+regexes = [
+  # project badge token of the SonarQube quality gate in the README (badge-only scope)
+  '''sonarqube\.sqidram\.com/api/project_badges/[^)\s]*''',
+]

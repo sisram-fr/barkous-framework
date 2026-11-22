@@ -1,0 +1,87 @@
+package com.sqidram.barkousframework.security.config;
+
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.mockito.Mockito.mock;
+
+import com.sqidram.barkousframework.security.idp.IdentityProviderProfile;
+import java.util.Collection;
+import java.util.List;
+import org.junit.jupiter.api.Test;
+import org.springframework.boot.autoconfigure.AutoConfigurations;
+import org.springframework.boot.security.autoconfigure.SecurityAutoConfiguration;
+import org.springframework.boot.test.context.runner.WebApplicationContextRunner;
+import org.springframework.security.oauth2.jwt.Jwt;
+import org.springframework.security.oauth2.jwt.JwtDecoder;
+
+/** Which security mode starts, and when the application refuses to start. */
+class SecurityModeStartupTest {
+
+    private final WebApplicationContextRunner runner =
+            new WebApplicationContextRunner()
+                    .withConfiguration(
+                            AutoConfigurations.of(
+                                    SecurityAutoConfiguration.class,
+                                    BarkousSecurityAutoConfiguration.class));
+
+    @Test
+    void securityIsEnabledByDefaultAndRequiresAnIdentityProvider() {
+        runner.run(context -> {
+            assertThat(context).hasFailed();
+            assertThat(context.getStartupFailure())
+                    .rootCause()
+                    .hasMessageContaining("no identity provider is configured");
+        });
+    }
+
+    @Test
+    void securityIsEnabledByDefaultWithAJwtDecoder() {
+        runner.withBean(JwtDecoder.class, () -> mock(JwtDecoder.class))
+                .run(context -> {
+                    assertThat(context).hasNotFailed();
+                    assertThat(context).hasBean("barkousSecuredFilterChain");
+                    assertThat(context).doesNotHaveBean("barkousUnsecuredFilterChain");
+                });
+    }
+
+    @Test
+    void disablingSecurityOutsideAllowedProfilesPreventsStartup() {
+        runner.withPropertyValues("barkous.security.enabled=false", "spring.profiles.active=prod")
+                .run(context -> {
+                    assertThat(context).hasFailed();
+                    assertThat(context.getStartupFailure())
+                            .rootCause()
+                            .hasMessageContaining("only allowed");
+                });
+    }
+
+    @Test
+    void disablingSecurityIsAcceptedInTheLocalProfile() {
+        runner.withPropertyValues("barkous.security.enabled=false", "spring.profiles.active=local")
+                .run(context -> {
+                    assertThat(context).hasNotFailed();
+                    assertThat(context).hasBean("barkousUnsecuredFilterChain");
+                    assertThat(context).doesNotHaveBean("barkousSecuredFilterChain");
+                });
+    }
+
+    @Test
+    void applicationCanPlugItsOwnIdentityProvider() {
+        IdentityProviderProfile custom =
+                new IdentityProviderProfile() {
+                    @Override
+                    public String principalName(Jwt jwt) {
+                        return jwt.getClaimAsString("login");
+                    }
+
+                    @Override
+                    public Collection<String> roles(Jwt jwt) {
+                        return List.of();
+                    }
+                };
+        runner.withBean(JwtDecoder.class, () -> mock(JwtDecoder.class))
+                .withBean(IdentityProviderProfile.class, () -> custom)
+                .run(context ->
+                        assertThat(context.getBean(IdentityProviderProfile.class))
+                                .isSameAs(custom));
+    }
+}

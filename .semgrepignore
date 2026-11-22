@@ -1,0 +1,12 @@
+# Files Semgrep does not scan. This list replaces the default one of Semgrep.
+
+# Build output and Gradle files
+build/
+.gradle/
+gradle/wrapper/
+
+# Architecture test fixtures, written wrong on purpose
+barkous-archunit/src/test/
+
+# Local test data only (Keycloak realm with test passwords); gitleaks checks the secrets
+example/keycloak/

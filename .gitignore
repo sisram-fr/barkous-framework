@@ -6,11 +6,6 @@ build
 .aws-sam
 /.idea
 
-.github
-**/.github
-.github/*
-**/.github/*
-
 .openapi-generator
 **/.openapi-generator
 .openapi-generator/*
@@ -52,4 +47,4 @@ hs_err_pid*
 
 # build files
 **/target
-target
+targetsemgrep.sarif

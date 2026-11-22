@@ -1,0 +1,26 @@
+# Local development stack for the examples. Credentials are local-only fixtures.
+# Started automatically by Spring Boot with the "local" profile, or by hand: docker compose -f example/compose.yaml up -d
+services:
+  postgres:
+    image: postgres:18-alpine
+    environment:
+      POSTGRES_DB: barkous
+      POSTGRES_USER: barkous
+      POSTGRES_PASSWORD: barkous
+    ports:
+      - "5432:5432"
+
+  keycloak:
+    image: quay.io/keycloak/keycloak:26.8.2
+    command: ["start-dev", "--import-realm"]
+    environment:
+      KC_BOOTSTRAP_ADMIN_USERNAME: admin
+      KC_BOOTSTRAP_ADMIN_PASSWORD: admin
+      KC_HTTP_PORT: 8080
+      KC_HOSTNAME: http://localhost:8180
+    volumes:
+      - ./keycloak/barkous-realm.json:/opt/keycloak/data/import/barkous-realm.json:ro
+    ports:
+      - "8180:8080"
+    labels:
+      org.springframework.boot.ignore: true

@@ -1,0 +1,34 @@
+plugins {
+    id("org.sonarqube")
+    id("org.owasp.dependencycheck")
+}
+
+sonar {
+    properties {
+        property("sonar.projectKey", "fr.sisram.barkousframework:barkousframework-parent")
+        property("sonar.projectName", "barkous-framework")
+    }
+}
+
+// Known vulnerabilities (CVE) in the dependencies of every project: ./gradlew dependencyCheckAggregate
+// Set NVD_API_KEY (free key: https://nvd.nist.gov/developers/request-an-api-key), or the first
+// download of the vulnerability database takes hours.
+dependencyCheck {
+    failBuildOnCVSS = 7.0f
+    formats = listOf("HTML", "SARIF")
+    suppressionFile = "config/dependency-check-suppressions.xml"
+    nvd {
+        apiKey = providers.environmentVariable("NVD_API_KEY").orNull
+    }
+    // Same folder as the cache of the Security workflow
+    data {
+        directory = gradle.gradleUserHomeDir.resolve("dependency-check-data").path
+    }
+    analyzers {
+        // .NET and JavaScript are not used; OSS Index now needs an account
+        assemblyEnabled = false
+        nodeAuditEnabled = false
+        ossIndexEnabled = false
+        retirejs { enabled = false }
+    }
+}

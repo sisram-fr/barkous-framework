@@ -1,0 +1,114 @@
+# Working on Barkous
+
+Rules agreed with the maintainer. Read them before any change.
+
+## Talking and writing
+
+- Answer the maintainer in **French**, progress messages included.
+- Code, comments, javadoc, README files and commit messages are in **easy English**: short
+  sentences, common words, one idea per sentence.
+- Never use the long dash character (U+2014). Use a colon, a comma or two sentences instead.
+- Diagrams in the README files are **Mermaid** (`flowchart`, `sequenceDiagram`, `classDiagram`).
+
+## Git and safety
+
+- Do not commit unless the maintainer asks.
+- Never rewrite history (`git filter-repo`, `rebase`, `push --force`) without an explicit yes.
+- The repository is (or will be) **public**: no secret, no real password, no internal URL. The
+  Keycloak realm and `compose.yaml` of the example hold local test data only.
+- Old credentials may still be in the git history: rotating them is the maintainer's job; remind
+  them, do not try to clean the history alone.
+
+## Build
+
+- Gradle 9.9.2 with the Kotlin DSL, a version catalog (`gradle/libs.versions.toml`) and convention
+  plugins in `buildSrc`. Every version lives in the catalog.
+- Java 25 (toolchain), Spring Boot 4.2, Spring Cloud 2026.0, Spring Modulith 2.2.
+- Format with `./gradlew spotlessApply` (google-java-format 2.0.0, AOSP style).
+- Before saying "done": `./gradlew clean build --no-build-cache` must pass, and report the number
+  of tests.
+
+## Project layout
+
+| Module | Rule |
+|--------|------|
+| `barkous-kernel` | Plain Java, no Spring. DDD and CQRS types, paging, search, errors. |
+| `barkous-spring-boot-starter` | One auto-configuration per feature, switched on by itself. No `@ComponentScan`. |
+| `barkous-archunit` | `BarkousArchitectureRules` and `BarkousModuleDetectionStrategy`. |
+| `example/student` | The reference application. It must always follow every rule below. |
+
+Root packages: `com.sqidram.barkousframework` for the framework, `com.sqidram.example` for the
+example.
+
+## Architecture of an application
+
+- Explicit Architecture: DDD, hexagonal (ports and adapters), onion rings, CQRS.
+- One package per business module. Public part: the root package, `domain.aggregate`,
+  `domain.valueobject`, `domain.event`. Everything else, including `domain.service`,
+  `domain.repository` and `internal`, is hidden from other modules.
+- `platform` holds shared technical code; it never depends on a business module.
+- The domain is plain Java: only Java, the kernel and jMolecules annotations.
+- Domain services use the jMolecules `@Service`; Barkous declares them as beans.
+- The public API of a module (`CourseCatalog`...) is marked `@ApplicationRing`.
+- Every new package gets a `package-info.java` with a one-line doc and `@NullMarked` (and its ring
+  when it starts a new ring).
+
+### Naming and placement
+
+| Kind | Package | Name |
+|------|---------|------|
+| Aggregate root | `domain.aggregate` | business noun |
+| Value object | `domain.valueobject` | business noun |
+| Domain event | `domain.event` | `...Event` |
+| Domain service | `domain.service` | `...Service` |
+| Repository port | `domain.repository` | `...Repository` |
+| Command and handler | `application.command` | `...Command`, `...Handler` |
+| Query and handler | `application.query` | `...Query`, `...Handler` |
+| Event listener | `application.listener` | `...Listener` |
+| Application port | `application.port` | role noun |
+| Secondary adapter | `persistence.adapter` (or another `adapter`) | `...Adapter` |
+| JPA entity | `persistence.entity` | `...Entity` |
+| Spring Data repository | `persistence.repository` | `...JpaRepository` (`...Repository` in a CRUD module) |
+| Controller | `web.controller` | `...Controller` |
+
+No flat package with mixed roles: when a package holds two kinds of classes, split it.
+
+### Communication between modules
+
+1. **Event** (preferred): the event lives in `domain.event` of the module that publishes it, never
+   in the listener's module. Listen with `@ApplicationModuleListener`; the event publication
+   registry (`spring-modulith-events-jpa`) keeps it until it is handled.
+2. **Call**: an `@ApplicationRing` interface in the root package of the called module.
+3. **Reversed port**: the module that must ask declares an interface in its root package; the
+   other modules implement it. Use it to avoid a cycle.
+
+No cycle between modules. Across modules, keep typed ids (`StudentId`), never objects or JPA
+relations.
+
+## Tests and checks
+
+- Each architecture rule has a test with good and bad fixtures in `barkous-archunit/src/test`.
+- A new rule is proven by fault injection: make the mistake in the example, check the build
+  fails, remove it. Record the result in the table of `example/README.md`.
+- The domain is tested in plain Java, without Spring.
+- Listeners run in another thread: API tests wait with Awaitility, never with `Thread.sleep`.
+
+## Continuous integration
+
+GitHub Actions: build, Spotless, gitleaks, Semgrep (`p/java`, `p/owasp-top-ten`), OWASP
+dependency check. No CodeQL (no license). SARIF upload and dependency review only run when the
+repository is public.
+
+## Documentation
+
+- `README.md`: what Barkous is, how to use it, the rules. Keep it short.
+- `example/README.md`: the example explained with diagrams, the mistakes the build catches, how to
+  run it.
+- Update both when a behaviour, a rule or a module changes.
+
+## Tooling notes
+
+- The machine is Windows; the shell is Git Bash. In a bash heredoc, `\\` becomes `\`: write
+  scripts to a file instead.
+- Docker Desktop may be stopped: say so when a check (Semgrep, the example with Keycloak) could
+  not run.

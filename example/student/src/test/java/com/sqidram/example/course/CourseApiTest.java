@@ -1,10 +1,12 @@
 package com.sqidram.example.course;
 
+import static org.assertj.core.api.Assertions.assertThat;
 import static org.hamcrest.Matchers.contains;
 import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.jwt;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.delete;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.put;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
@@ -14,7 +16,9 @@ import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
+import org.springframework.context.ApplicationContext;
 import org.springframework.http.MediaType;
+import org.springframework.orm.jpa.support.OpenEntityManagerInViewInterceptor;
 import org.springframework.security.core.authority.SimpleGrantedAuthority;
 import org.springframework.security.oauth2.jwt.JwtDecoder;
 import org.springframework.test.annotation.DirtiesContext;
@@ -36,6 +40,8 @@ class CourseApiTest {
     private static final String COURSES = "/api/v1/courses";
 
     @Autowired private MockMvc mockMvc;
+
+    @Autowired private ApplicationContext context;
 
     @MockitoBean private JwtDecoder jwtDecoder;
 
@@ -74,6 +80,48 @@ class CourseApiTest {
     }
 
     @Test
+    void theLazyTopicsAreLoadedBeforeTheAnswerIsWritten() throws Exception {
+        String body =
+                mockMvc.perform(
+                                post(COURSES)
+                                        .with(admin())
+                                        .contentType(MediaType.APPLICATION_JSON)
+                                        .content(
+                                                """
+                                                {"code":"HEX-301","title":"Hexagonal architecture",
+                                                 "credits":4,"topics":["Ports","Adapters"]}
+                                                """))
+                        .andExpect(status().isCreated())
+                        .andExpect(jsonPath("$.topics", contains("Ports", "Adapters")))
+                        .andReturn()
+                        .getResponse()
+                        .getContentAsString();
+        String id = JsonPath.read(body, "$.id").toString();
+
+        mockMvc.perform(get(COURSES + "/" + id).with(admin()))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.topics", contains("Ports", "Adapters")));
+        mockMvc.perform(get(COURSES).param("q", "code:eq:HEX-301").with(admin()))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.content[0].topics", contains("Ports", "Adapters")));
+
+        mockMvc.perform(
+                        put(COURSES + "/" + id)
+                                .with(admin())
+                                .contentType(MediaType.APPLICATION_JSON)
+                                .content(
+                                        """
+                                        {"id":%s,"code":"HEX-301","title":"Hexagonal architecture",
+                                         "credits":4,"topics":["Adapters","Ports","Rings"]}
+                                        """
+                                                .formatted(id)))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.topics", contains("Adapters", "Ports", "Rings")));
+        mockMvc.perform(get(COURSES + "/" + id).with(admin()))
+                .andExpect(jsonPath("$.topics", contains("Adapters", "Ports", "Rings")));
+    }
+
+    @Test
     void anInvalidCourseIsRefused() throws Exception {
         mockMvc.perform(
                         post(COURSES)
@@ -81,5 +129,10 @@ class CourseApiTest {
                                 .contentType(MediaType.APPLICATION_JSON)
                                 .content("{\"code\":\"\",\"title\":\"x\",\"credits\":99}"))
                 .andExpect(status().isBadRequest());
+    }
+
+    @Test
+    void theDatabaseSessionIsNotKeptOpenUntilTheAnswerIsWritten() {
+        assertThat(context.getBeanNamesForType(OpenEntityManagerInViewInterceptor.class)).isEmpty();
     }
 }

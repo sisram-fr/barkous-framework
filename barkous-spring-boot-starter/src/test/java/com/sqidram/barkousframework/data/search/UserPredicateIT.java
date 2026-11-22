@@ -5,6 +5,7 @@ import static org.assertj.core.api.AssertionsForInterfaceTypes.assertThat;
 import com.sqidram.barkousframework.data.model.UserEntity;
 import com.sqidram.barkousframework.data.model.UserRepository;
 import com.sqidram.barkousframework.data.model.UserStatus;
+import java.util.ArrayList;
 import java.util.List;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -22,10 +23,14 @@ public class UserPredicateIT {
 
     @BeforeEach
     public void initData() {
-        this.userRepository.save(new UserEntity(null, "alice", 25, true, UserStatus.ACTIVE));
-        this.userRepository.save(new UserEntity(null, "aline", 30, true, UserStatus.ACTIVE));
-        this.userRepository.save(new UserEntity(null, "alex", 15, false, UserStatus.ACTIVE));
-        this.userRepository.save(new UserEntity(null, "alejandro", 30, false, UserStatus.BANNED));
+        this.userRepository.save(
+                new UserEntity(null, "alice", 25, true, UserStatus.ACTIVE, new ArrayList<>()));
+        this.userRepository.save(
+                new UserEntity(null, "aline", 30, true, UserStatus.ACTIVE, new ArrayList<>()));
+        this.userRepository.save(
+                new UserEntity(null, "alex", 15, false, UserStatus.ACTIVE, new ArrayList<>()));
+        this.userRepository.save(
+                new UserEntity(null, "alejandro", 30, false, UserStatus.BANNED, new ArrayList<>()));
     }
 
     @Test

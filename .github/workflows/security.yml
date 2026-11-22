@@ -1,12 +1,12 @@
 # Security of the whole repository, every Monday and on demand: new Semgrep rules, new
 # vulnerabilities in dependencies that did not change, secrets in the whole history. The build
 # already runs Semgrep on each push and pull request, and secrets.yml checks each new commit.
-# OWASP also runs on each push to main.
+# OWASP also runs on each push to develop and main.
 name: Security
 
 on:
   push:
-    branches: [main]
+    branches: [develop, main]
   schedule:
     - cron: "0 5 * * 1"
   workflow_dispatch:

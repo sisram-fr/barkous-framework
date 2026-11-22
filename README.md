@@ -322,11 +322,11 @@ automatically if needed.
 
 ## Continuous integration
 
-GitHub Actions check every pull request and every push to `main`:
+GitHub Actions check every pull request and every push to `develop` and `main`:
 
 ```mermaid
 flowchart LR
-    PR["Pull request<br/>to main"] --> B["Build<br/>format, tests, coverage,<br/>Semgrep, new dependencies"]
+    PR["Pull request<br/>to develop or main"] --> B["Build<br/>format, tests, coverage,<br/>Semgrep, new dependencies"]
     PR --> S["Secrets<br/>gitleaks on the new commits"]
     B --> R["Quality report<br/>run summary + PR comment"]
     B --> G{"CI gate"}
@@ -345,22 +345,40 @@ flowchart LR
 | Secrets | gitleaks | the commits of each push, on every branch, and of each pull request | yes |
 | CI gate | CI gate | the branch name, then waits for every other check | yes |
 | Security | every Monday | gitleaks on the whole history, full Semgrep report | yes |
-| Security | Known vulnerabilities | OWASP Dependency-Check, fails from CVSS 7; on each push to `main` and every Monday | yes |
+| Security | Known vulnerabilities | OWASP Dependency-Check, fails from CVSS 7; on each push to `develop` and `main`, and every Monday | yes |
 
-### Pull request rules
+### Branches and pull request rules
 
-- `main` only changes through a pull request. It cannot be deleted or force-pushed.
+```mermaid
+gitGraph
+    commit
+    branch develop
+    commit
+    branch feat/search-limit
+    commit
+    commit
+    checkout develop
+    merge feat/search-limit
+    checkout main
+    merge develop tag: "release"
+```
+
+- `develop` is the default branch: every change goes there first, through a pull request.
+- `main` holds the released versions: it only gets a pull request from `develop` (or a `hotfix/`
+  branch).
+- `develop` and `main` only change through a pull request. They cannot be deleted or force-pushed.
 - The branch is named `<type>/<description>`, in lower case. Types: `feat`, `fix`, `hotfix`,
   `chore`, `docs`, `refactor`, `test`, `perf`, `ci`, `build`, `release`. For instance:
-  `fix/search-limit`. Dependabot branches are accepted as they are.
+  `fix/search-limit`. Dependabot branches, and `develop` to `main`, are accepted as they are.
 - The only required check is **CI gate**. It waits for all the other checks and fails when one of
   them fails, so a new workflow is required without changing the rules.
 - Every review comment must be resolved. Merge with squash or rebase: the history stays linear.
 
-These rules live in [`.github/rulesets/main.json`](.github/rulesets/main.json). Import them once in
-**Settings > Rules > Rulesets > New ruleset > Import a ruleset**, or with the GitHub CLI:
+These rules live in [`.github/rulesets/`](.github/rulesets/), one file per branch. Import them once
+in **Settings > Rules > Rulesets > New ruleset > Import a ruleset**, or with the GitHub CLI:
 
 ```sh
+gh api repos/sisram-fr/barkous-framework/rulesets --method POST --input .github/rulesets/develop.json
 gh api repos/sisram-fr/barkous-framework/rulesets --method POST --input .github/rulesets/main.json
 ```
 
@@ -393,7 +411,7 @@ Actions are pinned by commit SHA; Dependabot keeps them and the dependencies up 
 ## Contributing
 
 Ideas and fixes are welcome: open an issue, or fork the project and send a pull request. Follow
-the [pull request rules](#pull-request-rules): a branch named `<type>/<description>`, tests for the
+the [pull request rules](#branches-and-pull-request-rules): a pull request to `develop`, a branch named `<type>/<description>`, tests for the
 new code, and the checklist of the pull request template.
 
 ## Contact

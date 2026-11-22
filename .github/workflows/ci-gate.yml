@@ -1,11 +1,11 @@
-# The only check that the ruleset of main requires (.github/rulesets/main.json, to import in
+# The only check that the rulesets of develop and main require (.github/rulesets/, to import in
 # GitHub). It checks the name of the branch, then waits for every other check of the commit and
 # fails when one of them failed. So a new workflow is required without changing the ruleset.
 name: CI gate
 
 on:
   pull_request:
-    branches: [main]
+    branches: [develop, main]
 
 permissions:
   checks: read
@@ -20,14 +20,16 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 90
     steps:
-      # <type>/<description>, with the types of the commit messages.
-      # The branches of Dependabot are accepted as they are.
+      # <type>/<description>, with the types of the commit messages. develop goes to main for a
+      # release. The branches of Dependabot are accepted as they are.
       - name: Branch name
         env:
           BRANCH: ${{ github.head_ref }}
+          BASE: ${{ github.base_ref }}
         run: |
           pattern='^(feat|fix|hotfix|chore|docs|refactor|test|perf|ci|build|release)/[a-z0-9._-]+$'
           if [[ "$BRANCH" =~ $pattern ]] || [[ "$BRANCH" =~ ^dependabot/ ]]; then exit 0; fi
+          if [[ "$BRANCH" == develop && "$BASE" == main ]]; then exit 0; fi
           echo "::error::Branch \"$BRANCH\" does not follow <type>/<description in lower case>. Types: feat, fix, hotfix, chore, docs, refactor, test, perf, ci, build, release. For instance: fix/search-limit"
           exit 1
 

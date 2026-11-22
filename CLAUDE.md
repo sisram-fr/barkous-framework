@@ -106,9 +106,11 @@ relations.
 
 ### Pull request rules
 
-- Never push to `main`: work on a branch named `<type>/<description>` in lower case (`feat`,
-  `fix`, `hotfix`, `chore`, `docs`, `refactor`, `test`, `perf`, `ci`, `build`, `release`).
-- The ruleset of `main` (`.github/rulesets/main.json`) requires the **CI gate** check only.
+- `develop` is the default branch. Never push to `develop` or `main`: work on a branch named
+  `<type>/<description>` in lower case (`feat`, `fix`, `hotfix`, `chore`, `docs`, `refactor`,
+  `test`, `perf`, `ci`, `build`, `release`), and open a pull request to `develop`.
+- A release is a pull request from `develop` to `main`.
+- The rulesets of `develop` and `main` (`.github/rulesets/`) require the **CI gate** check only.
 - Fill the checklist of `.github/pull_request_template.md`.
 
 ## Documentation

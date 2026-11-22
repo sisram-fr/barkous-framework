@@ -48,9 +48,9 @@ jobs:
           elif [ -n "$BASE" ] && ! echo "$BASE" | grep -qE '^0+$' && git cat-file -e "$BASE^{commit}" 2>/dev/null; then
             set -- --log-opts="$BASE..$HEAD"
           else
-            # A new branch: its commits since main. merge-base stops the job when main is missing
+            # A new branch: its commits since develop. merge-base stops the job when develop is missing
             # (inside --log-opts, it would scan no commit at all)
-            FORK=$(git merge-base origin/main "$HEAD")
+            FORK=$(git merge-base origin/develop "$HEAD")
             set -- --log-opts="$FORK..$HEAD"
           fi
           if ! "$RUNNER_TEMP/gitleaks" git --config .gitleaks.toml --redact --no-banner -v "$@" .; then

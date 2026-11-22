@@ -60,7 +60,9 @@ jobs:
       - name: Check the dependencies
         env:
           NVD_API_KEY: ${{ secrets.NVD_API_KEY }}
-        run: ./gradlew dependencyCheckAggregate --no-configuration-cache
+        # --no-parallel: the aggregate task reads the dependencies of every project, which Gradle 9
+        # refuses while the projects run in parallel ("without an exclusive lock")
+        run: ./gradlew dependencyCheckAggregate --no-configuration-cache --no-parallel
       - name: Publish in the Security tab
         if: >-
           always() && github.event.repository.visibility == 'public'

@@ -560,7 +560,7 @@ gitleaks git . --config .gitleaks.toml
 pipx install semgrep==1.185.0
 semgrep scan --config p/default --config p/java --config p/findsecbugs --config p/secrets \
   --config p/owasp-top-ten --metrics=off
-NVD_API_KEY=... ./gradlew dependencyCheckAggregate   # report in build/reports
+NVD_API_KEY=... ./gradlew dependencyCheckAggregate --no-configuration-cache --no-parallel   # report in build/reports
 ```
 
 Actions are pinned by commit SHA; Dependabot keeps them and the dependencies up to date.

@@ -10,7 +10,9 @@ sonar {
     }
 }
 
-// Known vulnerabilities (CVE) in the dependencies of every project: ./gradlew dependencyCheckAggregate
+// Known vulnerabilities (CVE) in the dependencies of every project:
+// ./gradlew dependencyCheckAggregate --no-configuration-cache --no-parallel
+// (Gradle 9 refuses the aggregate task while the projects run in parallel)
 // Set NVD_API_KEY (free key: https://nvd.nist.gov/developers/request-an-api-key), or the first
 // download of the vulnerability database takes hours.
 dependencyCheck {

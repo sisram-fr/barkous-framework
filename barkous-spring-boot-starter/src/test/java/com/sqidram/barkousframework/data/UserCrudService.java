@@ -7,7 +7,7 @@ import org.springframework.stereotype.Service;
 @Service
 public class UserCrudService extends JpaCrudService<UserRepository, UserEntity, Long> {
 
-    public UserCrudService(UserRepository repository, EntitySearchSupport entitySearchSupport) {
-        super(repository, entitySearchSupport);
+    public UserCrudService(UserRepository repository, JpaSearchFactory searchFactory) {
+        super(repository, searchFactory);
     }
 }

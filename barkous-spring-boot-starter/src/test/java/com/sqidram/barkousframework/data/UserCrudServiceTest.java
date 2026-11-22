@@ -19,7 +19,7 @@ import org.springframework.boot.data.jpa.test.autoconfigure.DataJpaTest;
 import org.springframework.context.annotation.Import;
 
 @DataJpaTest
-@Import({UserCrudService.class, EntitySearchSupport.class})
+@Import({UserCrudService.class, JpaSearchFactory.class})
 class UserCrudServiceTest {
 
     @Autowired private UserRepository userRepository;

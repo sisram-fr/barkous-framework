@@ -67,7 +67,12 @@ Barkous runs on Spring Boot 4.2 and Java 25.
 |---------|---------|--------------|
 | always | | `CommandBus`, `QueryBus`, `DomainEventPublisher`, domain services (jMolecules `@Service`) as beans |
 | `web` | Spring MVC | error answers, `PageQuery` parameters, `CrudRestController` |
-| `data` | Spring Data JPA | safe search, `EntitySearch`, `JpaCrudService` |
+| `data` | Spring Data JPA | safe search on JPA (`JpaSearchFactory`), `JpaCrudService` |
+| `mongodb` | Spring Data MongoDB | safe search on documents (`MongoSearchFactory`) |
+| `elasticsearch` | Spring Data Elasticsearch | safe search on a search engine (`ElasticsearchSearchFactory`) |
+| `neo4j` | Spring Data Neo4j | safe search on the nodes of a graph (`Neo4jSearchFactory`) |
+| `cassandra` | Spring Data Cassandra | search by key and index on wide columns (`CassandraSearchFactory`) |
+| `redis` | Spring Data Redis | search by exact value on hashes (`RedisSearchFactory`) |
 | `security` | OAuth2 resource server | JWT check, identity provider presets, `@PreAuthorize` |
 | `restClient` | OpenFeign | token relay, error decoding |
 | `oauth2Client` | OAuth2 client | application tokens for the REST clients |
@@ -234,6 +239,10 @@ The package tells what a class is; a class with a technical role ends with that 
 | Event listener | `application.listener` | `...Listener` |
 | Secondary adapter | `...adapter` | `...Adapter` |
 | JPA entity | `persistence.entity` | `...Entity` |
+| MongoDB or Elasticsearch document | `persistence.document` | `...Document` |
+| Neo4j node | `persistence.node` | `...Node` |
+| Cassandra row | `persistence.row` | `...Row` |
+| Redis hash | `persistence.hash` | `...Hash` |
 
 ## REST APIs
 
@@ -252,11 +261,63 @@ answered with:
 
 - Operators: `eq`, `like`, `contains`, `startWith`, `endWith`, `gt`, `gte`, `lt`, `lte`.
 - Logic: `and` (default), `andNot`, `or`, `orNot`.
+- A value holds any character except `,` and `:` (`email:eq:ada@example.org`). A query that does
+  not follow the form gets a 400: it is never read as "no filter".
 - Only `@Queryable` fields can be searched and sorted. `@Queryable(operators = ...)` limits the
   operators, `@Queryable(sortable = false)` forbids sorting. Anything else gets a 400.
 - Limits: `barkous.search.max-criteria` (10), `max-value-length` (100), `max-page-size` (100).
-- Built on JPA Criteria and Spring Data `Specification`: nothing is generated at build time. In a
-  read model, use `EntitySearch`, or any other tool (SQL, jOOQ...) behind the port.
+
+The search contract belongs to the read model, not to the storage. Put `@Queryable` on the
+`@QueryModel` record that clients see. `path` tells where a value is stored when the name differs
+(`@Queryable(path = "teacher.name") String teacherName`). A ready-made CRUD entity
+(`PersistentEntity`) is its own read model, so it may carry `@Queryable` too. The rule
+`queryableFieldsDescribeAReadModel()` refuses it anywhere else.
+
+```mermaid
+flowchart LR
+    Q["?q=name:startWith:Al"] --> S["SearchSchema of StudentView<br/>kernel: whitelist, types, limits"]
+    S --> SQ["SearchQuery<br/>checked and typed"]
+    SQ --> B{"SearchBackend"}
+    B --> J["JPA<br/>Specification"]
+    B --> MO["MongoDB<br/>Criteria"]
+    B --> ES["Elasticsearch<br/>Query DSL"]
+    B --> N["Neo4j<br/>Cypher"]
+    B --> C["Cassandra<br/>CQL, no ALLOW FILTERING"]
+    B --> R["Redis<br/>secondary indexes"]
+    B --> M["InMemory<br/>tests, reference"]
+```
+
+- The kernel reads, checks and converts the query (`SearchSchema`). A `SearchBackend` only
+  translates it for one storage. Each backend tells what it can run (`SearchCapabilities`): a
+  query that needs more gets a 400, and the `search-fields` answer only lists what is allowed.
+- A `Searcher` joins the two. Create it once, at startup: a `@Queryable` field that the storage
+  cannot answer stops the application (unknown path, other type, operator the storage cannot run,
+  and the checks of each storage below).
+- Each storage has its factory bean, with the same use:
+  `searches.searcher(StudentView.class, StudentDocument.class)`. With JPA, the repository is
+  given too: `searches.searcher(StudentView.class, repository, StudentEntity.class)`.
+- `search(filter, page)` answers a page with a total. `scroll(filter, cursor)` answers the next
+  results and a cursor, without total: it works with every storage, and it is the only way with
+  Cassandra.
+- In plain Java tests, `InMemorySearchBackend` runs the same queries on a list. It is the
+  reference behaviour: the same contract test (`SearchBackendContract`) runs on every backend,
+  against a real server in Docker.
+
+| Storage | Operators | `or` / `not` | Sort | Autocomplete | Paging | Checked at startup |
+|---------|-----------|--------------|------|--------------|--------|--------------------|
+| JPA | all | yes | yes | yes | page and total | path and type, through embedded values and to-one relations |
+| MongoDB | all | yes | yes | yes | page and total | path and type |
+| Elasticsearch | all | yes | yes | yes (total exact up to 40,000) | page and total | path and type; a searched text is a `Keyword` field; no `Nested` field |
+| Neo4j | all | yes | yes | yes | page and total | path and type; properties of the node only, no relationship |
+| Cassandra | `eq`, `gt`, `gte`, `lt`, `lte` | no | no | no | cursor only | path and type; each column is a key or has an index (SAI); a partition key only takes `eq` |
+| Redis | `eq` | no | no | no | page and total | path and type; each property is `@Indexed` |
+
+Text operators behave the same everywhere: `eq` is exact; `contains`, `startWith` and `endWith`
+ignore case and take `%` and `_` as plain text; `like` keeps case and its `%` and `_` wildcards. A
+condition on a missing value is false, even when negated.
+
+A read model can live in another storage than the data it copies: the `directory` module of the
+example keeps the students in Elasticsearch, fed by the events of the student module.
 
 **Errors** always have the same JSON body (`ErrorPayload`, with a correlation id also written in
 the logs):
@@ -379,7 +440,8 @@ Feign call. Outside a user request (a batch), add `oauth2Client` and set
 
 ## Run the example
 
-See [`example/README.md`](example/README.md#run-it): Docker starts PostgreSQL and Keycloak, and a
+See [`example/README.md`](example/README.md#run-it): Docker starts PostgreSQL, Elasticsearch and
+Keycloak, and a
 few `curl` commands go from a new course to a report card.
 
 ## Build
@@ -391,6 +453,11 @@ automatically if needed.
 ./gradlew build           # compile, tests, architecture rules, format check
 ./gradlew spotlessApply   # format the code
 ```
+
+Docker must run for the full build. The search backends are tested on real MongoDB,
+Elasticsearch, Neo4j, Cassandra and Redis servers (Testcontainers), and the API tests of the
+example use Elasticsearch. Without Docker, the backend tests are skipped and the example API tests
+fail.
 
 ## Continuous integration
 
@@ -409,9 +476,10 @@ flowchart LR
 | Workflow | Job | What it checks | Blocks |
 |----------|-----|----------------|--------|
 | Build | Format | `./gradlew spotlessCheck` (fix with `spotlessApply`) | yes |
-| Build | Build and tests | `./gradlew build`: tests, integration tests, architecture rules | yes |
+| Build | Build and tests | `./gradlew build`: tests, integration tests, architecture rules; the storage backends and the example run on real servers in Docker (Testcontainers) | yes |
 | Build | Coverage of the new code | pull request only: 80% of the changed lines are tested ([diff-cover](https://github.com/Bachmann1234/diff_cover)) | yes |
 | Build | Static analysis | [Semgrep](https://semgrep.dev): Java, FindSecBugs, secrets, OWASP Top 10, GitHub Actions rules | new ERROR and WARNING findings only |
+| Build | SonarQube | push to `develop` only: static analysis, coverage and quality gate on the project's SonarQube server ([see below](#sonarqube)) | no, a section of the quality report |
 | Build | New dependencies | pull request of a public repository: no dependency with a high vulnerability | yes |
 | Build | Quality report | joins every result in the run summary and in one pull request comment | no |
 | Secrets | gitleaks | the commits of each push, on every branch, and of each pull request | yes |
@@ -456,6 +524,23 @@ gh api repos/sisram-fr/barkous-framework/rulesets --method POST --input .github/
 
 Rulesets are free on public repositories (a private repository needs a paid plan).
 
+### SonarQube
+
+The SonarQube server is the Community edition: it analyses one branch only, so it runs on each push
+to `develop`, after the merge. Pull requests keep Semgrep. The server is behind Cloudflare Access:
+the job opens a local tunnel with `cloudflared access tcp` and a service token, then runs
+`./gradlew sonar` with the classes and JaCoCo reports of the build. When a secret is missing (a
+fork, Dependabot), the analysis is skipped.
+
+Set up in **Settings > Secrets and variables > Actions**:
+
+| Name | Kind | Value |
+|------|------|-------|
+| `SONAR_CI_HOSTNAME` | variable | the host name protected by the Cloudflare Access service token |
+| `CF_ACCESS_CLIENT_ID` | secret | Client ID of the Cloudflare service token |
+| `CF_ACCESS_CLIENT_SECRET` | secret | Client Secret of the Cloudflare service token |
+| `SONAR_TOKEN` | secret | a SonarQube *Project Analysis Token* for the project key set in `build.gradle.kts` |
+
 ### Reports and false positives
 
 - Every report is kept as an artifact of the run. When the repository is public, Semgrep and OWASP
@@ -475,7 +560,7 @@ gitleaks git . --config .gitleaks.toml
 pipx install semgrep==1.185.0
 semgrep scan --config p/default --config p/java --config p/findsecbugs --config p/secrets \
   --config p/owasp-top-ten --metrics=off
-NVD_API_KEY=... ./gradlew dependencyCheckAggregate   # report in build/reports
+NVD_API_KEY=... ./gradlew dependencyCheckAggregate --no-configuration-cache --no-parallel   # report in build/reports/dependency-check
 ```
 
 Actions are pinned by commit SHA; Dependabot keeps them and the dependencies up to date.

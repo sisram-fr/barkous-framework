@@ -86,6 +86,22 @@ class BarkousArchitectureRulesTest {
     }
 
     @Test
+    void storageModelsAreNamedAfterTheirStorage() {
+        assertThat(detailsOf(BarkousArchitectureRules.storageModelsAreNamed()))
+                .anySatisfy(detail -> assertThat(detail).contains("MongoOrders"))
+                .anySatisfy(detail -> assertThat(detail).contains("CustomerGraph"))
+                .anySatisfy(detail -> assertThat(detail).contains("CartHash"))
+                .noneSatisfy(detail -> assertThat(detail).contains("OrderDocument"));
+    }
+
+    @Test
+    void queryableFieldsLiveOnAReadModel() {
+        assertThat(detailsOf(BarkousArchitectureRules.queryableFieldsDescribeAReadModel()))
+                .anySatisfy(detail -> assertThat(detail).contains("OrderTable"))
+                .noneSatisfy(detail -> assertThat(detail).contains("OrderView"));
+    }
+
+    @Test
     void thePlatformMustNotKnowTheBusinessModules() {
         assertThat(detailsOf(BarkousArchitectureRules.platformIsIndependent()))
                 .anyMatch(line -> line.contains("OrderSettings") && line.contains("JdbcOrders"));

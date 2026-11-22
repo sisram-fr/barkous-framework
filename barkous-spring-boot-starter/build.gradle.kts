@@ -8,7 +8,20 @@ plugins {
     id("barkous.library")
 }
 
-val features = listOf("web", "data", "security", "restClient", "oauth2Client", "batch")
+val features =
+    listOf(
+        "web",
+        "data",
+        "mongodb",
+        "elasticsearch",
+        "neo4j",
+        "cassandra",
+        "redis",
+        "security",
+        "restClient",
+        "oauth2Client",
+        "batch",
+    )
 
 java {
     features.forEach { feature ->
@@ -40,6 +53,13 @@ dependencies {
     // data: JPA CRUD services and search (JPA Criteria, nothing generated)
     "dataApi"(libs.spring.boot.starter.data.jpa)
 
+    // mongodb, elasticsearch, neo4j, cassandra, redis: a search backend for each storage
+    "mongodbApi"(libs.spring.boot.starter.data.mongodb)
+    "elasticsearchApi"(libs.spring.boot.starter.data.elasticsearch)
+    "neo4jApi"(libs.spring.boot.starter.data.neo4j)
+    "cassandraApi"(libs.spring.boot.starter.data.cassandra)
+    "redisApi"(libs.spring.boot.starter.data.redis)
+
     // security: OAuth2 resource server (JWT), identity provider presets, user directory cache
     "securityApi"(libs.spring.boot.starter.oauth2.resource.server)
     "securityImplementation"(libs.caffeine)
@@ -58,6 +78,11 @@ dependencies {
     testImplementation(libs.spring.boot.starter.web)
     testImplementation(libs.spring.boot.starter.validation)
     testImplementation(libs.spring.boot.starter.data.jpa)
+    testImplementation(libs.spring.boot.starter.data.mongodb)
+    testImplementation(libs.spring.boot.starter.data.elasticsearch)
+    testImplementation(libs.spring.boot.starter.data.neo4j)
+    testImplementation(libs.spring.boot.starter.data.cassandra)
+    testImplementation(libs.spring.boot.starter.data.redis)
     testImplementation(libs.spring.boot.starter.oauth2.resource.server)
     testImplementation(libs.caffeine)
     testImplementation(libs.spring.cloud.starter.openfeign)
@@ -65,6 +90,18 @@ dependencies {
     testImplementation(libs.spring.boot.starter.batch)
     testImplementation(libs.spring.boot.starter.webmvc.test)
     testImplementation(libs.spring.boot.starter.data.jpa.test)
+    testImplementation(libs.spring.boot.starter.data.mongodb.test)
+    testImplementation(libs.spring.boot.starter.data.elasticsearch.test)
+    testImplementation(libs.spring.boot.starter.data.neo4j.test)
+    testImplementation(libs.spring.boot.starter.data.cassandra.test)
+    testImplementation(libs.spring.boot.starter.data.redis.test)
+    // Contract tests of the search backends run on real servers; Docker is needed
+    testImplementation(libs.spring.boot.testcontainers)
+    testImplementation(libs.testcontainers.junit.jupiter)
+    testImplementation(libs.testcontainers.mongodb)
+    testImplementation(libs.testcontainers.elasticsearch)
+    testImplementation(libs.testcontainers.neo4j)
+    testImplementation(libs.testcontainers.cassandra)
     testImplementation(libs.spring.security.test)
     testImplementation(libs.spring.batch.test)
     testImplementation(libs.archunit.junit5)

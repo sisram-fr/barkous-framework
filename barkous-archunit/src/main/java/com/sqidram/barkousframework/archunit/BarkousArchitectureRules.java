@@ -4,12 +4,15 @@ import static com.tngtech.archunit.core.domain.JavaClass.Predicates.resideInAPac
 import static com.tngtech.archunit.core.domain.JavaClass.Predicates.resideInAnyPackage;
 import static com.tngtech.archunit.lang.conditions.ArchConditions.be;
 import static com.tngtech.archunit.lang.syntax.ArchRuleDefinition.classes;
+import static com.tngtech.archunit.lang.syntax.ArchRuleDefinition.fields;
 import static com.tngtech.archunit.lang.syntax.ArchRuleDefinition.noClasses;
 
 import com.sqidram.barkousframework.kernel.cqrs.Command;
 import com.sqidram.barkousframework.kernel.cqrs.CommandHandler;
 import com.sqidram.barkousframework.kernel.cqrs.Query;
 import com.sqidram.barkousframework.kernel.cqrs.QueryHandler;
+import com.sqidram.barkousframework.kernel.entity.PersistentEntity;
+import com.sqidram.barkousframework.kernel.search.Queryable;
 import com.tngtech.archunit.base.DescribedPredicate;
 import com.tngtech.archunit.core.domain.Dependency;
 import com.tngtech.archunit.core.domain.JavaClass;
@@ -22,6 +25,7 @@ import com.tngtech.archunit.lang.SimpleConditionEvent;
 import java.lang.annotation.Annotation;
 import java.util.List;
 import java.util.Optional;
+import org.jmolecules.architecture.cqrs.QueryModel;
 import org.jmolecules.architecture.hexagonal.SecondaryAdapter;
 import org.jmolecules.architecture.onion.classical.ApplicationServiceRing;
 import org.jmolecules.architecture.onion.classical.DomainModelRing;
@@ -63,6 +67,13 @@ public final class BarkousArchitectureRules {
         "org.springframework.web..",
         "org.springframework.jdbc..",
         "com.querydsl..",
+        "com.mongodb..",
+        "org.bson..",
+        "co.elastic..",
+        "org.neo4j..",
+        "com.datastax..",
+        "redis.clients..",
+        "io.lettuce..",
         "com.fasterxml.jackson..",
         "tools.jackson..",
         "feign.."
@@ -90,6 +101,7 @@ public final class BarkousArchitectureRules {
                 .and(handlersLiveInTheApplication())
                 .and(platformIsIndependent())
                 .and(controllersAreNotCalled())
+                .and(queryableFieldsDescribeAReadModel())
                 .and(namingConventions());
     }
 
@@ -113,6 +125,11 @@ public final class BarkousArchitectureRules {
      *       <td>{@code ...Listener}</td></tr>
      *   <tr><td>secondary adapter</td><td>{@code ..adapter}</td><td>{@code ...Adapter}</td></tr>
      *   <tr><td>JPA entity</td><td>{@code ..persistence.entity}</td><td>{@code ...Entity}</td></tr>
+     *   <tr><td>MongoDB or Elasticsearch document</td><td>{@code ..persistence.document}</td>
+     *       <td>{@code ...Document}</td></tr>
+     *   <tr><td>Neo4j node</td><td>{@code ..persistence.node}</td><td>{@code ...Node}</td></tr>
+     *   <tr><td>Cassandra row</td><td>{@code ..persistence.row}</td><td>{@code ...Row}</td></tr>
+     *   <tr><td>Redis hash</td><td>{@code ..persistence.hash}</td><td>{@code ...Hash}</td></tr>
      * </table>
      */
     public static ArchRule namingConventions() {
@@ -124,7 +141,7 @@ public final class BarkousArchitectureRules {
                 .and(messagesAndHandlersAreNamed())
                 .and(eventListenersAreNamed())
                 .and(secondaryAdaptersAreNamed())
-                .and(jpaEntitiesAreNamed());
+                .and(storageModelsAreNamed());
     }
 
     /** Aggregate roots live in a {@code domain.aggregate} package. */
@@ -267,14 +284,58 @@ public final class BarkousArchitectureRules {
 
     /** JPA entities end with {@code Entity}: they are tables, not domain objects. */
     public static ArchRule jpaEntitiesAreNamed() {
+        return storageModel("jakarta.persistence.Entity", "Entity", "entity", "JPA entities");
+    }
+
+    /**
+     * Each storage model is named after its storage and lives in its own persistence package: JPA
+     * entities, MongoDB and Elasticsearch documents, Neo4j nodes, Cassandra rows and Redis hashes.
+     * They are storage shapes, never domain objects nor read models.
+     */
+    public static ArchRule storageModelsAreNamed() {
+        return CompositeArchRule.of(jpaEntitiesAreNamed())
+                .and(
+                        storageModel(
+                                "org.springframework.data.mongodb.core.mapping.Document",
+                                "Document",
+                                "document",
+                                "MongoDB documents"))
+                .and(
+                        storageModel(
+                                "org.springframework.data.elasticsearch.annotations.Document",
+                                "Document",
+                                "document",
+                                "Elasticsearch documents"))
+                .and(
+                        storageModel(
+                                "org.springframework.data.neo4j.core.schema.Node",
+                                "Node",
+                                "node",
+                                "Neo4j nodes"))
+                .and(
+                        storageModel(
+                                "org.springframework.data.cassandra.core.mapping.Table",
+                                "Row",
+                                "row",
+                                "Cassandra rows"))
+                .and(
+                        storageModel(
+                                "org.springframework.data.redis.core.RedisHash",
+                                "Hash",
+                                "hash",
+                                "Redis hashes"));
+    }
+
+    private static ArchRule storageModel(
+            String annotation, String suffix, String packageName, String kind) {
         return classes()
                 .that()
-                .areAnnotatedWith("jakarta.persistence.Entity")
+                .areAnnotatedWith(annotation)
                 .should()
-                .haveSimpleNameEndingWith("Entity")
+                .haveSimpleNameEndingWith(suffix)
                 .andShould()
-                .resideInAPackage("..persistence.entity..")
-                .as("JPA entities end with Entity and live in persistence.entity")
+                .resideInAPackage("..persistence." + packageName + "..")
+                .as(kind + " end with " + suffix + " and live in persistence." + packageName)
                 .allowEmptyShould(true);
     }
 
@@ -369,6 +430,26 @@ public final class BarkousArchitectureRules {
                 .dependOnClassesThat(
                         resideInAnyPackage(INFRASTRUCTURE_LIBRARIES).or(barkousOutsideTheKernel()))
                 .as("the application ring has no infrastructure")
+                .allowEmptyShould(true);
+    }
+
+    /**
+     * {@code @Queryable} fields are the search contract that clients see. They live on a read model
+     * ({@code @QueryModel}), or on a ready-made CRUD entity ({@code PersistentEntity}), which is
+     * its own read model. A storage model (a JPA entity, a document...) does not carry them:
+     * renaming a column must not change the API, and the same contract must work on any storage.
+     */
+    public static ArchRule queryableFieldsDescribeAReadModel() {
+        return fields().that()
+                .areAnnotatedWith(Queryable.class)
+                .should()
+                .beDeclaredInClassesThat(
+                        DescribedPredicate.describe(
+                                "are a @QueryModel or a PersistentEntity",
+                                (JavaClass owner) ->
+                                        owner.isAnnotatedWith(QueryModel.class)
+                                                || owner.isAssignableTo(PersistentEntity.class)))
+                .as("@Queryable fields live on a @QueryModel or on a ready-made CRUD entity")
                 .allowEmptyShould(true);
     }
 

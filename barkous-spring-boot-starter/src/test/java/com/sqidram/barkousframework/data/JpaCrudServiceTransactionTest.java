@@ -28,7 +28,7 @@ import org.springframework.transaction.annotation.Transactional;
 @Import({
     JpaCrudServiceTransactionTest.FetchingUserService.class,
     JpaCrudServiceTransactionTest.PlainUserService.class,
-    EntitySearchSupport.class
+    JpaSearchFactory.class
 })
 class JpaCrudServiceTransactionTest {
 
@@ -36,7 +36,7 @@ class JpaCrudServiceTransactionTest {
     @Service
     static class FetchingUserService extends JpaCrudService<UserRepository, UserEntity, Long> {
 
-        FetchingUserService(UserRepository repository, EntitySearchSupport support) {
+        FetchingUserService(UserRepository repository, JpaSearchFactory support) {
             super(repository, support);
         }
 
@@ -50,7 +50,7 @@ class JpaCrudServiceTransactionTest {
     @Service
     static class PlainUserService extends JpaCrudService<UserRepository, UserEntity, Long> {
 
-        PlainUserService(UserRepository repository, EntitySearchSupport support) {
+        PlainUserService(UserRepository repository, JpaSearchFactory support) {
             super(repository, support);
         }
     }

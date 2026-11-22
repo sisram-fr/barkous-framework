@@ -1,10 +1,10 @@
 package com.sqidram.example.student.internal.persistence.adapter;
 
-import com.sqidram.barkousframework.data.EntitySearch;
-import com.sqidram.barkousframework.data.EntitySearchSupport;
+import com.sqidram.barkousframework.data.JpaSearchFactory;
 import com.sqidram.barkousframework.kernel.paging.PageQuery;
 import com.sqidram.barkousframework.kernel.paging.PagedResult;
 import com.sqidram.barkousframework.kernel.search.QueryableAttribute;
+import com.sqidram.barkousframework.kernel.search.Searcher;
 import com.sqidram.example.student.domain.aggregate.StudentId;
 import com.sqidram.example.student.internal.application.port.StudentReadModel;
 import com.sqidram.example.student.internal.application.response.StudentView;
@@ -16,17 +16,20 @@ import org.jmolecules.architecture.hexagonal.SecondaryAdapter;
 import org.jspecify.annotations.Nullable;
 import org.springframework.stereotype.Component;
 
-/** Reads the student table directly into views, with the Barkous search. */
+/**
+ * Reads the student table directly into views, with the Barkous search. The search contract is
+ * {@link StudentView}; the table only answers it.
+ */
 @SecondaryAdapter
 @Component
 class StudentReadModelAdapter implements StudentReadModel {
 
     private final StudentJpaRepository repository;
-    private final EntitySearch<StudentEntity> search;
+    private final Searcher<StudentEntity> search;
 
-    StudentReadModelAdapter(StudentJpaRepository repository, EntitySearchSupport searchSupport) {
+    StudentReadModelAdapter(StudentJpaRepository repository, JpaSearchFactory searches) {
         this.repository = repository;
-        this.search = searchSupport.searchFor(repository, StudentEntity.class);
+        this.search = searches.searcher(StudentView.class, repository, StudentEntity.class);
     }
 
     @Override
@@ -41,7 +44,7 @@ class StudentReadModelAdapter implements StudentReadModel {
 
     @Override
     public List<QueryableAttribute> searchFields() {
-        return search.queryableAttributes();
+        return search.attributes();
     }
 
     private static StudentView toView(StudentEntity entity) {

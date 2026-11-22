@@ -20,7 +20,8 @@ dependencyCheck {
     formats = listOf("HTML", "SARIF")
     suppressionFile = "config/dependency-check-suppressions.xml"
     nvd {
-        apiKey = providers.environmentVariable("NVD_API_KEY").orNull
+        // An empty value (a secret that is not set) counts as no key: NVD refuses an empty key
+        apiKey = providers.environmentVariable("NVD_API_KEY").orNull?.takeIf { it.isNotBlank() }
     }
     // Same folder as the cache of the Security workflow
     data {

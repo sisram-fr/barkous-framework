@@ -57,6 +57,15 @@ jobs:
           path: ~/.gradle/dependency-check-data
           key: dependency-check-${{ steps.week.outputs.value }}
           restore-keys: dependency-check-
+      # Without a key, the first download of the database takes hours: stop with a clear message
+      - name: Check the NVD key
+        env:
+          NVD_API_KEY: ${{ secrets.NVD_API_KEY }}
+        run: |
+          if [ -z "$NVD_API_KEY" ]; then
+            echo "::error::The NVD_API_KEY secret is not set. Get a free key at https://nvd.nist.gov/developers/request-an-api-key and add it in Settings > Secrets and variables > Actions."
+            exit 1
+          fi
       - name: Check the dependencies
         env:
           NVD_API_KEY: ${{ secrets.NVD_API_KEY }}

@@ -15,7 +15,7 @@
             are matched to the Neo4j database server by name. The CVEs of cpe neo4j:neo4j are about
             the server (Enterprise edition, query log, Bolt handshake of the server), which Barkous
             does not ship.</notes>
-        <packageUrl regex="true">^pkg:maven/(org\.neo4j\.bolt/.*|org\.neo4j\.driver/.*|org\.neo4j/neo4j-cypher-dsl.*|org\.springframework\.boot/spring-boot-data-neo4j)@.*$</packageUrl>
+        <packageUrl regex="true">^pkg:maven/(org\.neo4j\.bolt/.*|org\.neo4j\.driver/.*|org\.neo4j/neo4j-cypher-dsl.*|org\.springframework\.boot/spring-boot-(data-)?neo4j)@.*$</packageUrl>
         <cpe>cpe:/a:neo4j:neo4j</cpe>
     </suppress>
     <suppress>

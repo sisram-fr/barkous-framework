@@ -9,6 +9,7 @@ updated on each run.
   ci_report.py jacoco <jacocoTestReport.xml>...    Coverage, all modules together
   ci_report.py diffcover <diff-cover.json> <min>   Coverage of the lines changed by the pull request
   ci_report.py semgrep <semgrep.json>              Static analysis
+  ci_report.py sonarqube <state>                   SonarQube quality gate (develop only)
   ci_report.py merge <folder> <title>              Full report and pull request comment
 
 Standard library only. A missing or broken report gives an "unavailable" section, not a failure:
@@ -183,6 +184,18 @@ def semgrep(path):
     return out
 
 
+def sonarqube(state):
+    """state: the outcome of the analysis step (success, failure), unreachable or not-set-up."""
+    title = "SonarQube (develop only)"
+    states = {
+        "success": "✅ {}: the quality gate passed",
+        "failure": "🔴 {}: the quality gate failed, or the analysis broke (see the log of the job)",
+        "unreachable": "⚪ {}: the server could not be reached, no analysis",
+        "not-set-up": "⚪ {}: secrets or the SONAR_CI_HOSTNAME variable are missing, no analysis",
+    }
+    return "## " + states.get(state, "⚪ {}: no result (" + escape(state) + ")").format(title) + "\n"
+
+
 def merge(directory, title):
     sections = [open(f, encoding="utf-8").read() for f in sorted(glob.glob(os.path.join(directory, "*.md")))]
     server = os.environ.get("GITHUB_SERVER_URL", "")
@@ -244,6 +257,7 @@ COMMANDS = {
     "jacoco": jacoco,
     "diffcover": diffcover,
     "semgrep": semgrep,
+    "sonarqube": sonarqube,
     "merge": merge,
 }
 

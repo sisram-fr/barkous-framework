@@ -7,6 +7,8 @@ import com.sqidram.barkousframework.kernel.error.NotFoundException;
 import com.sqidram.barkousframework.kernel.paging.PageQuery;
 import com.sqidram.barkousframework.kernel.paging.PagedResult;
 import com.sqidram.barkousframework.kernel.search.QueryableAttribute;
+import com.sqidram.barkousframework.kernel.search.SearchSchema;
+import com.sqidram.barkousframework.kernel.search.Searcher;
 import java.io.Serializable;
 import java.lang.reflect.ParameterizedType;
 import java.util.Collection;
@@ -27,14 +29,15 @@ import org.springframework.transaction.annotation.Transactional;
  * <pre>{@code
  * @Service
  * class CourseService extends JpaCrudService<CourseRepository, Course, Long> {
- *     CourseService(CourseRepository repository, EntitySearchSupport support) {
- *         super(repository, support);
+ *     CourseService(CourseRepository repository, JpaSearchFactory searches) {
+ *         super(repository, searches);
  *     }
  * }
  * }</pre>
  *
- * <p>Search, sorting and autocomplete use {@link EntitySearch}. For a core domain, write command
- * handlers and a read model instead.
+ * <p>Search, sorting and autocomplete use a {@link Searcher} on the {@code @Queryable} fields of
+ * the entity: here the entity is its own read model. For a core domain, write command handlers and
+ * a read model instead.
  *
  * <p>Every method runs in a transaction (read-only for the reads): a subclass does not need
  * {@code @Transactional}. The entity leaves the service detached, because open-in-view is off. A
@@ -54,19 +57,25 @@ public abstract class JpaCrudService<
         implements CrudService<M, ID> {
 
     protected final R repository;
-    protected final EntitySearchSupport entitySearchSupport;
+    protected final JpaSearchFactory searchFactory;
     private final Class<M> entityType;
-    private final EntitySearch<M> search;
+    private final Searcher<M> search;
 
     private BarkousSearchProperties searchProperties = new BarkousSearchProperties();
 
-    protected JpaCrudService(R repository, EntitySearchSupport entitySearchSupport) {
+    /**
+     * @throws IllegalStateException when a {@code @Queryable} field of the entity is wrong
+     */
+    protected JpaCrudService(R repository, JpaSearchFactory searchFactory) {
         this.repository = repository;
-        this.entitySearchSupport = entitySearchSupport;
+        this.searchFactory = searchFactory;
         this.entityType = resolveEntityType();
         this.search =
-                new EntitySearch<>(
-                        repository, entityType, entitySearchSupport, () -> searchProperties);
+                searchFactory.searcher(
+                        SearchSchema.of(entityType),
+                        repository,
+                        entityType,
+                        () -> searchProperties.toLimits());
     }
 
     /** The search limits, set by the data feature. */
@@ -138,7 +147,7 @@ public abstract class JpaCrudService<
     @Override
     @Transactional(readOnly = true)
     public PagedResult<M> findAll(PageQuery pageQuery) {
-        return fetchAll(search.findAll(pageQuery));
+        return fetchAll(search.search(null, pageQuery));
     }
 
     @Override
@@ -148,7 +157,9 @@ public abstract class JpaCrudService<
         return fetchAll(
                 SpringDataPaging.toPagedResult(
                         repository.findAll(
-                                Example.of(probe), SpringDataPaging.toPageable(query, entityType)),
+                                Example.of(probe),
+                                SpringDataPaging.toPageable(
+                                        query, search.schema().sort(query.sort()))),
                         query));
     }
 
@@ -167,7 +178,7 @@ public abstract class JpaCrudService<
     @Override
     @Transactional(readOnly = true)
     public List<M> search(String query) {
-        return fetchAll(search.search(query));
+        return fetchAll(search.list(query));
     }
 
     @Override
@@ -179,7 +190,7 @@ public abstract class JpaCrudService<
 
     @Override
     public List<QueryableAttribute> getQueryableAttributes() {
-        return search.queryableAttributes();
+        return search.attributes();
     }
 
     @Override

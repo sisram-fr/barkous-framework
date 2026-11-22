@@ -10,7 +10,9 @@ sonar {
     }
 }
 
-// Known vulnerabilities (CVE) in the dependencies of every project: ./gradlew dependencyCheckAggregate
+// Known vulnerabilities (CVE) in the dependencies of every project:
+// ./gradlew dependencyCheckAggregate --no-configuration-cache --no-parallel
+// (Gradle 9 refuses the aggregate task while the projects run in parallel)
 // Set NVD_API_KEY (free key: https://nvd.nist.gov/developers/request-an-api-key), or the first
 // download of the vulnerability database takes hours.
 dependencyCheck {
@@ -18,7 +20,8 @@ dependencyCheck {
     formats = listOf("HTML", "SARIF")
     suppressionFile = "config/dependency-check-suppressions.xml"
     nvd {
-        apiKey = providers.environmentVariable("NVD_API_KEY").orNull
+        // An empty value (a secret that is not set) counts as no key: NVD refuses an empty key
+        apiKey = providers.environmentVariable("NVD_API_KEY").orNull?.takeIf { it.isNotBlank() }
     }
     // Same folder as the cache of the Security workflow
     data {

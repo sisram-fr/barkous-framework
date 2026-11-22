@@ -50,6 +50,9 @@ example.
 - The domain is plain Java: only Java, the kernel and jMolecules annotations.
 - Domain services use the jMolecules `@Service`; Barkous declares them as beans.
 - The public API of a module (`CourseCatalog`...) is marked `@ApplicationRing`.
+- `@Queryable` goes on the `@QueryModel` read model, never on a storage model. Only a ready-made
+  CRUD entity (`PersistentEntity`) may carry it. Search code stays storage-neutral in the kernel;
+  each storage only adds a `SearchBackend`.
 - Every new package gets a `package-info.java` with a one-line doc and `@NullMarked` (and its ring
   when it starts a new ring).
 
@@ -68,6 +71,10 @@ example.
 | Application port | `application.port` | role noun |
 | Secondary adapter | `persistence.adapter` (or another `adapter`) | `...Adapter` |
 | JPA entity | `persistence.entity` | `...Entity` |
+| MongoDB or Elasticsearch document | `persistence.document` | `...Document` |
+| Neo4j node | `persistence.node` | `...Node` |
+| Cassandra row | `persistence.row` | `...Row` |
+| Redis hash | `persistence.hash` | `...Hash` |
 | Spring Data repository | `persistence.repository` | `...JpaRepository` (`...Repository` in a CRUD module) |
 | Controller | `web.controller` | `...Controller` |
 
@@ -92,14 +99,20 @@ relations.
   fails, remove it. Record the result in the table of `example/README.md`.
 - The domain is tested in plain Java, without Spring.
 - Listeners run in another thread: API tests wait with Awaitility, never with `Thread.sleep`.
+- A search backend passes `SearchBackendContract` on a real server (Testcontainers). A test that
+  needs a capability the backend does not have is skipped, never weakened.
 
 ## Continuous integration
 
-- Workflows: `build.yml` (format, tests, coverage of the new code, Semgrep, quality report),
+- Workflows: `build.yml` (format, tests, coverage of the new code, Semgrep, SonarQube on pushes to
+  `develop` only, quality report),
   `secrets.yml` (gitleaks on new commits), `ci-gate.yml`, `security.yml` (every Monday: whole
   history, full Semgrep, OWASP). Shared jobs are reusable workflows named `_*.yml`.
 - No CodeQL (no license). SARIF upload and dependency review only run when the repository is
   public.
+- The build job runs Testcontainers (MongoDB, Elasticsearch, Neo4j, Cassandra, Redis): Docker is
+  on the runner, the job has 40 minutes.
+- SonarQube never blocks: its result is a section of the quality report.
 - Semgrep blocks only new ERROR and WARNING findings. Coverage: 80% of the lines changed by a pull
   request.
 - Pin every action by commit SHA, with the version in a comment. Pin the runner (`ubuntu-24.04`).
@@ -125,4 +138,5 @@ relations.
 - The machine is Windows; the shell is Git Bash. In a bash heredoc, `\\` becomes `\`: write
   scripts to a file instead.
 - Docker Desktop may be stopped: say so when a check (Semgrep, the example with Keycloak) could
-  not run.
+  not run. The full build needs Docker: the backend contract tests are skipped without it, and the
+  API tests of the example (Elasticsearch) fail.

@@ -10,6 +10,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
 import com.jayway.jsonpath.JsonPath;
+import com.sqidram.example.SearchEngine;
 import com.sqidram.example.StudentApplication;
 import com.sqidram.example.grading.domain.event.GradeRecordedEvent;
 import com.sqidram.example.grading.internal.application.port.StudentRoster;
@@ -21,6 +22,7 @@ import org.assertj.core.api.Assertions;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
+import org.springframework.boot.testcontainers.context.ImportTestcontainers;
 import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
 import org.springframework.http.MediaType;
 import org.springframework.modulith.events.CompletedEventPublications;
@@ -46,6 +48,7 @@ import org.springframework.test.web.servlet.request.RequestPostProcessor;
         })
 @AutoConfigureMockMvc
 @RecordApplicationEvents
+@ImportTestcontainers(SearchEngine.class)
 @DirtiesContext
 class GradingApiTest {
 

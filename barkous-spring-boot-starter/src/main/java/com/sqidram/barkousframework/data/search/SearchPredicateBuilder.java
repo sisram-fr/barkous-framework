@@ -1,20 +1,19 @@
 package com.sqidram.barkousframework.data.search;
 
-import com.sqidram.barkousframework.data.search.PredicateFactory.FieldPredicate;
 import com.sqidram.barkousframework.kernel.search.ComparisonOperator;
 import com.sqidram.barkousframework.kernel.search.InvalidSearchQueryException;
 import com.sqidram.barkousframework.kernel.search.LogicalOperator;
 import com.sqidram.barkousframework.kernel.search.SearchCriterion;
-import jakarta.persistence.criteria.Predicate;
+import com.sqidram.barkousframework.kernel.search.SearchSchema;
 import java.util.ArrayList;
 import java.util.Collection;
 import java.util.List;
-import org.jspecify.annotations.Nullable;
 import org.springframework.data.jpa.domain.Specification;
 
 /**
- * Combines search criteria into one Spring Data {@link Specification}, from left to right, with the
- * logic of each criterion: {@code a, b:or, c} means {@code (a OR b) AND c}.
+ * Builds a Spring Data {@link Specification} in code, from criteria on the {@code @Queryable}
+ * fields of a class. The criteria are combined from left to right, with the logic of each one:
+ * {@code a, b:or, c} means {@code (a OR b) AND c}.
  *
  * <pre>{@code
  * Specification<User> spec = new SearchPredicateBuilder<>(User.class)
@@ -24,15 +23,15 @@ import org.springframework.data.jpa.domain.Specification;
  * repository.findAll(spec, pageable);
  * }</pre>
  *
- * @param <M> entity type
+ * @param <M> type whose {@code @Queryable} fields are searched; their paths are read on the entity
  */
 public class SearchPredicateBuilder<M> {
 
-    private final Class<M> entityType;
+    private final SearchSchema schema;
     private final List<SearchCriterion> criteria = new ArrayList<>();
 
-    public SearchPredicateBuilder(Class<M> entityType) {
-        this.entityType = entityType;
+    public SearchPredicateBuilder(Class<M> type) {
+        this.schema = SearchSchema.of(type);
     }
 
     public SearchPredicateBuilder<M> with(Collection<SearchCriterion> more) {
@@ -65,29 +64,7 @@ public class SearchPredicateBuilder<M> {
         if (criteria.isEmpty()) {
             throw new InvalidSearchQueryException("The search query is empty");
         }
-        List<CheckedCriterion> checked =
-                criteria.stream()
-                        .map(c -> new CheckedCriterion(c, CriterionPredicate.of(c, entityType)))
-                        .toList();
-        return (root, query, cb) -> {
-            @Nullable Predicate result = null;
-            for (CheckedCriterion criterion : checked) {
-                LogicalOperator logic = criterion.source().logic();
-                Predicate predicate =
-                        criterion.predicate().toPredicate(root.get(criterion.source().field()), cb);
-                if (logic == LogicalOperator.AND_NOT || logic == LogicalOperator.OR_NOT) {
-                    predicate = cb.not(predicate);
-                }
-                if (result == null) {
-                    result = predicate;
-                } else if (logic == LogicalOperator.OR || logic == LogicalOperator.OR_NOT) {
-                    result = cb.or(result, predicate);
-                } else {
-                    result = cb.and(result, predicate);
-                }
-            }
-            return result;
-        };
+        return SearchSpecification.of(schema.conditions(criteria));
     }
 
     private SearchPredicateBuilder<M> add(
@@ -96,6 +73,4 @@ public class SearchPredicateBuilder<M> {
                 new SearchCriterion(field, ComparisonOperator.fromLabel(operator), value, logic));
         return this;
     }
-
-    private record CheckedCriterion(SearchCriterion source, FieldPredicate predicate) {}
 }

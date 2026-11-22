@@ -2,8 +2,7 @@ package com.sqidram.barkousframework.data;
 
 import com.sqidram.barkousframework.kernel.paging.PageQuery;
 import com.sqidram.barkousframework.kernel.paging.PagedResult;
-import com.sqidram.barkousframework.kernel.paging.SortOrder;
-import com.sqidram.barkousframework.kernel.search.QueryableFields;
+import com.sqidram.barkousframework.kernel.search.SearchSort;
 import java.util.List;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.PageRequest;
@@ -16,21 +15,21 @@ public final class SpringDataPaging {
     private SpringDataPaging() {}
 
     /**
-     * @param entityType entity whose {@code @Queryable(sortable = true)} fields may be sorted on
-     * @throws com.sqidram.barkousframework.kernel.search.InvalidSearchQueryException when a sort
-     *     property is not sortable
+     * @param sort sort orders checked by a {@code SearchSchema}; their storage paths are used
      */
-    public static Pageable toPageable(PageQuery query, Class<?> entityType) {
-        List<Sort.Order> orders =
-                query.sort().stream()
-                        .map(order -> {
-                            QueryableFields.requireSortable(entityType, order.property());
-                            return order.direction() == SortOrder.Direction.DESC
-                                    ? Sort.Order.desc(order.property())
-                                    : Sort.Order.asc(order.property());
-                        })
-                        .toList();
-        return PageRequest.of(query.number(), query.size(), Sort.by(orders));
+    public static Pageable toPageable(PageQuery query, List<SearchSort> sort) {
+        return PageRequest.of(query.number(), query.size(), toSort(sort));
+    }
+
+    /** The Spring Data sort on the storage paths. */
+    public static Sort toSort(List<SearchSort> sort) {
+        return Sort.by(
+                sort.stream()
+                        .map(order ->
+                                order.ascending()
+                                        ? Sort.Order.asc(order.field().path())
+                                        : Sort.Order.desc(order.field().path()))
+                        .toList());
     }
 
     public static <T> PagedResult<T> toPagedResult(Page<T> page, PageQuery query) {

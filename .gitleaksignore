@@ -1,0 +1,9 @@
+# Findings of gitleaks in old commits that are not secrets. One fingerprint per line:
+# <commit>:<file>:<rule>:<line>. Give the reason on the line above.
+
+# The sample token of jwt.io ("sub": "1234567890"), used as test data
+4d67714c3260a1102560e8c2d2a8d000da551631:barkous-security-starter/src/test/java/fr/sisram/barkousframework/security/configuration/ApplicationSecurityEnabledConfigurationIT.java:jwt:41
+4d67714c3260a1102560e8c2d2a8d000da551631:barkous-security-starter/src/test/java/fr/sisram/barkousframework/security/configuration/ApplicationSecurityLocalConfigurationIT.java:jwt:41
+
+# A SonarQube badge token in the old README: it can only read the quality gate badge
+c8820548a765f0df28c722ec4b404828993ce537:README.md:generic-api-key:151

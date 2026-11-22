@@ -13,6 +13,12 @@ dependencies {
 
     testImplementation(libs.archunit.junit5)
     testImplementation(libs.jakarta.persistence.api)
+    // Storage annotations of the naming fixtures
+    testImplementation(libs.spring.data.mongodb)
+    testImplementation(libs.spring.data.elasticsearch)
+    testImplementation(libs.spring.data.neo4j)
+    testImplementation(libs.spring.data.cassandra)
+    testImplementation(libs.spring.data.redis)
     testImplementation(libs.spring.modulith.api)
     testImplementation(libs.spring.modulith.core)
 }

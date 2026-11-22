@@ -1,7 +1,7 @@
 package com.sqidram.example.course.internal.application.service;
 
-import com.sqidram.barkousframework.data.EntitySearchSupport;
 import com.sqidram.barkousframework.data.JpaCrudService;
+import com.sqidram.barkousframework.data.JpaSearchFactory;
 import com.sqidram.barkousframework.kernel.error.AlertLevel;
 import com.sqidram.barkousframework.kernel.error.DomainException;
 import com.sqidram.barkousframework.kernel.error.ErrorMessage;
@@ -24,9 +24,9 @@ public class CourseService extends JpaCrudService<CourseRepository, CourseEntity
 
     CourseService(
             CourseRepository repository,
-            EntitySearchSupport searchSupport,
+            JpaSearchFactory searches,
             List<CourseDeletionCheck> deletionChecks) {
-        super(repository, searchSupport);
+        super(repository, searches);
         this.deletionChecks = List.copyOf(deletionChecks);
     }
 

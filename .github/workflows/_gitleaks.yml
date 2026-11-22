@@ -1,0 +1,59 @@
+# Secrets (gitleaks), shared by secrets.yml (the commits of each push and pull request) and
+# security.yml (the whole history, every Monday). It blocks.
+# - Local test data: allowlist in .gitleaks.toml.
+# - A known old finding (a secret already revoked): its fingerprint in .gitleaksignore.
+# - A false positive in a new commit: a "gitleaks:allow" comment on the line.
+# Official binary, checked with its SHA-256 (gitleaks-action needs a licence for an organization).
+name: Gitleaks (reusable)
+
+on:
+  workflow_call:
+    inputs:
+      full-history:
+        description: Scan the whole history instead of the commits of the push or pull request
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+
+jobs:
+  gitleaks:
+    name: Secrets (gitleaks)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    env:
+      GITLEAKS_VERSION: 8.30.1
+      GITLEAKS_SHA256: 551f6fc83ea457d62a0d98237cbad105af8d557003051f41f3e7ca7b3f2470eb
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+
+      - name: Install gitleaks
+        run: |
+          curl -sSfL -o gitleaks.tar.gz \
+            "https://github.com/gitleaks/gitleaks/releases/download/v${GITLEAKS_VERSION}/gitleaks_${GITLEAKS_VERSION}_linux_x64.tar.gz"
+          echo "${GITLEAKS_SHA256}  gitleaks.tar.gz" | sha256sum -c -
+          tar -xzf gitleaks.tar.gz -C "$RUNNER_TEMP" gitleaks && rm gitleaks.tar.gz
+
+      - name: Scan for secrets
+        env:
+          FULL: ${{ inputs.full-history }}
+          BASE: ${{ github.event_name == 'pull_request' && github.event.pull_request.base.sha || github.event.before }}
+          HEAD: ${{ github.event_name == 'pull_request' && github.event.pull_request.head.sha || github.sha }}
+        run: |
+          if [ "$FULL" = true ]; then
+            set --
+          elif [ -n "$BASE" ] && ! echo "$BASE" | grep -qE '^0+$' && git cat-file -e "$BASE^{commit}" 2>/dev/null; then
+            set -- --log-opts="$BASE..$HEAD"
+          else
+            # A new branch: its commits since main. merge-base stops the job when main is missing
+            # (inside --log-opts, it would scan no commit at all)
+            FORK=$(git merge-base origin/main "$HEAD")
+            set -- --log-opts="$FORK..$HEAD"
+          fi
+          if ! "$RUNNER_TEMP/gitleaks" git --config .gitleaks.toml --redact --no-banner -v "$@" .; then
+            echo "::error::A secret was found (hidden above). Revoke it: it is already in the pushed history, removing it is not enough. False positive: add a gitleaks:allow comment on the line."
+            exit 1
+          fi

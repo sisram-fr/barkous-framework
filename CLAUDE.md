@@ -95,9 +95,21 @@ relations.
 
 ## Continuous integration
 
-GitHub Actions: build, Spotless, gitleaks, Semgrep (`p/java`, `p/owasp-top-ten`), OWASP
-dependency check. No CodeQL (no license). SARIF upload and dependency review only run when the
-repository is public.
+- Workflows: `build.yml` (format, tests, coverage of the new code, Semgrep, quality report),
+  `secrets.yml` (gitleaks on new commits), `ci-gate.yml`, `security.yml` (every Monday: whole
+  history, full Semgrep, OWASP). Shared jobs are reusable workflows named `_*.yml`.
+- No CodeQL (no license). SARIF upload and dependency review only run when the repository is
+  public.
+- Semgrep blocks only new ERROR and WARNING findings. Coverage: 80% of the lines changed by a pull
+  request.
+- Pin every action by commit SHA, with the version in a comment. Pin the runner (`ubuntu-24.04`).
+
+### Pull request rules
+
+- Never push to `main`: work on a branch named `<type>/<description>` in lower case (`feat`,
+  `fix`, `hotfix`, `chore`, `docs`, `refactor`, `test`, `perf`, `ci`, `build`, `release`).
+- The ruleset of `main` (`.github/rulesets/main.json`) requires the **CI gate** check only.
+- Fill the checklist of `.github/pull_request_template.md`.
 
 ## Documentation
 

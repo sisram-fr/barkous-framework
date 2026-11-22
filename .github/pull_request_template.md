@@ -1,0 +1,12 @@
+## What and why
+
+<!-- One or two sentences: what changes, and why. Link the issue: Closes #123 -->
+
+## Checklist
+
+- [ ] The branch is named `<type>/<description>` (`feat/`, `fix/`, `docs/`...)
+- [ ] `./gradlew clean build` passes on my machine
+- [ ] The new code has tests (the build asks for 80% of the changed lines)
+- [ ] The architecture rules pass, with no rule turned off
+- [ ] `README.md` and `example/README.md` are updated when a behaviour or a rule changes
+- [ ] No secret, no real password, no internal URL

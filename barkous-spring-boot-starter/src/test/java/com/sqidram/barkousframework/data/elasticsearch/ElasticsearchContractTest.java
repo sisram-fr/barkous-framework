@@ -5,6 +5,7 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import com.sqidram.barkousframework.data.search.SearchBackendContract;
 import com.sqidram.barkousframework.kernel.search.Queryable;
 import com.sqidram.barkousframework.kernel.search.Searcher;
+import java.time.Duration;
 import java.time.LocalDate;
 import java.util.List;
 import java.util.UUID;
@@ -34,7 +35,9 @@ class ElasticsearchContractTest
     static final ElasticsearchContainer ELASTICSEARCH =
             new ElasticsearchContainer("docker.elastic.co/elasticsearch/elasticsearch:9.5.6")
                     .withEnv("xpack.security.enabled", "false")
-                    .withEnv("ES_JAVA_OPTS", "-Xms512m -Xmx512m");
+                    .withEnv("ES_JAVA_OPTS", "-Xms512m -Xmx512m")
+                    // A busy CI runner may need more than the default 2 minutes
+                    .withStartupTimeout(Duration.ofMinutes(5));
 
     @Document(indexName = "books")
     record BookDocument(

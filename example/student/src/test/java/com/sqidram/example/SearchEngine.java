@@ -1,5 +1,6 @@
 package com.sqidram.example;
 
+import java.time.Duration;
 import org.springframework.boot.testcontainers.service.connection.ServiceConnection;
 import org.testcontainers.elasticsearch.ElasticsearchContainer;
 import org.testcontainers.junit.jupiter.Container;
@@ -15,5 +16,7 @@ public interface SearchEngine {
     ElasticsearchContainer ELASTICSEARCH =
             new ElasticsearchContainer("docker.elastic.co/elasticsearch/elasticsearch:9.5.6")
                     .withEnv("xpack.security.enabled", "false")
-                    .withEnv("ES_JAVA_OPTS", "-Xms512m -Xmx512m");
+                    .withEnv("ES_JAVA_OPTS", "-Xms512m -Xmx512m")
+                    // A busy CI runner may need more than the default 2 minutes
+                    .withStartupTimeout(Duration.ofMinutes(5));
 }

@@ -10,6 +10,9 @@ spring:
   jpa:
     hibernate:
       ddl-auto: validate
+  # The directory module stores its read model in Elasticsearch
+  elasticsearch:
+    uris: ${ELASTICSEARCH_URIS:}
   docker:
     compose:
       enabled: false

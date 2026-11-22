@@ -6,8 +6,8 @@ import org.springframework.data.jpa.repository.JpaSpecificationExecutor;
 import org.springframework.data.repository.NoRepositoryBean;
 
 /**
- * Spring Data repository with the {@link JpaSpecificationExecutor} needed by {@link EntitySearch}
- * and {@link JpaCrudService}. Nothing is generated at build time.
+ * Spring Data repository with the {@link JpaSpecificationExecutor} needed by {@link
+ * JpaSearchBackend} and {@link JpaCrudService}. Nothing is generated at build time.
  *
  * @param <E> JPA entity type
  * @param <ID> identifier type

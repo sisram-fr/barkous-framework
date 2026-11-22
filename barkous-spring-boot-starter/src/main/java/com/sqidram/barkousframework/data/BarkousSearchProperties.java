@@ -1,5 +1,6 @@
 package com.sqidram.barkousframework.data;
 
+import com.sqidram.barkousframework.kernel.search.SearchLimits;
 import lombok.Data;
 import org.springframework.boot.context.properties.ConfigurationProperties;
 
@@ -16,4 +17,9 @@ public class BarkousSearchProperties {
 
     /** Maximum page size; larger requested pages are reduced to it. */
     private int maxPageSize = 100;
+
+    /** The same limits, as the kernel type used by {@code Searcher}. */
+    public SearchLimits toLimits() {
+        return new SearchLimits(maxCriteria, maxValueLength, maxPageSize);
+    }
 }

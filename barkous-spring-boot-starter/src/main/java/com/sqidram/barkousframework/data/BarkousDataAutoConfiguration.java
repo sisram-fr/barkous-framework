@@ -13,7 +13,7 @@ import org.springframework.context.annotation.Configuration;
 import org.springframework.data.jpa.repository.JpaRepository;
 
 /**
- * Data feature: {@link EntitySearchSupport} for the search, and database errors as {@code
+ * Data feature: {@link JpaSearchFactory} for the search, and database errors as {@code
  * ErrorPayload}. Active when Spring Data JPA is present and JPA is set up.
  */
 @AutoConfiguration(after = HibernateJpaAutoConfiguration.class)
@@ -24,8 +24,8 @@ public class BarkousDataAutoConfiguration {
 
     @Bean
     @ConditionalOnMissingBean
-    public EntitySearchSupport entitySearchSupport() {
-        return new EntitySearchSupport();
+    public JpaSearchFactory jpaSearchFactory() {
+        return new JpaSearchFactory();
     }
 
     /** Data errors in REST answers, when the web feature is also present. */

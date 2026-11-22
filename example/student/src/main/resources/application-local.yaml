@@ -1,4 +1,4 @@
-# Local development: PostgreSQL and Keycloak are started by Spring Boot from ../compose.yaml.
+# Local development: PostgreSQL, Elasticsearch and Keycloak are started by Spring Boot from ../compose.yaml.
 # Run from the repository root: ./gradlew :example:student-api:bootRun --args='--spring.profiles.active=local'
 spring:
   docker:
@@ -13,6 +13,8 @@ spring:
   jpa:
     hibernate:
       ddl-auto: create
+  elasticsearch:
+    uris: http://localhost:9200
   security:
     oauth2:
       resourceserver:

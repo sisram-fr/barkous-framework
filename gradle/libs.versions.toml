@@ -13,7 +13,7 @@ google-java-format = "2.0.0"
 sonarqube = "7.6.0.18749"
 dependency-check = "13.0.0"
 jmolecules = "2025.0.2"
-jspecify = "1.0.0"
+jspecify = "1.0.1"
 archunit = "1.5.1"
 spring-modulith = "2.2.0"
 

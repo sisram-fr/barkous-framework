@@ -10,4 +10,24 @@
   </suppress>
 -->
 <suppressions xmlns="https://jeremylong.github.io/DependencyCheck/dependency-suppression.1.3.xsd">
+    <suppress>
+        <notes>The Neo4j client libraries (driver, Bolt connection, Cypher-DSL, Spring Boot support)
+            are matched to the Neo4j database server by name. The CVEs of cpe neo4j:neo4j are about
+            the server (Enterprise edition, query log, Bolt handshake of the server), which Barkous
+            does not ship.</notes>
+        <packageUrl regex="true">^pkg:maven/(org\.neo4j\.bolt/.*|org\.neo4j\.driver/.*|org\.neo4j/neo4j-cypher-dsl.*|org\.springframework\.boot/spring-boot-data-neo4j)@.*$</packageUrl>
+        <cpe>cpe:/a:neo4j:neo4j</cpe>
+    </suppress>
+    <suppress>
+        <notes>jmolecules-onion-architecture is matched to "onion", a C web server library of
+            davidmoreno. It only holds Java annotations.</notes>
+        <packageUrl regex="true">^pkg:maven/org\.jmolecules/jmolecules-onion-architecture@.*$</packageUrl>
+        <cpe>cpe:/a:onion_project:onion</cpe>
+    </suppress>
+    <suppress until="2027-06-30Z">
+        <notes>CVE-2026-54285 is about opentelemetry-js (W3CBaggagePropagator of @opentelemetry/core),
+            not the Java API.</notes>
+        <packageUrl regex="true">^pkg:maven/io\.opentelemetry/opentelemetry-.*@.*$</packageUrl>
+        <cve>CVE-2026-54285</cve>
+    </suppress>
 </suppressions>

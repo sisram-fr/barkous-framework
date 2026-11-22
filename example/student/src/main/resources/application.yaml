@@ -1,0 +1,29 @@
+# Production-like defaults: every value comes from the environment, nothing secret is committed.
+# For local development run with the "local" profile (see application-local.yaml).
+spring:
+  application:
+    name: student-api
+  datasource:
+    url: ${DB_URL:}
+    username: ${DB_USERNAME:}
+    password: ${DB_PASSWORD:}
+  jpa:
+    hibernate:
+      ddl-auto: validate
+  docker:
+    compose:
+      enabled: false
+  security:
+    oauth2:
+      resourceserver:
+        jwt:
+          issuer-uri: ${OIDC_ISSUER_URI:}
+          audiences: ${OIDC_AUDIENCE:student-api}
+  # Read by Spring Modulith in the tests: the Barkous way to find the modules and their public part
+  modulith:
+    detection-strategy: com.sqidram.barkousframework.archunit.BarkousModuleDetectionStrategy
+barkous:
+  security:
+    identity-provider:
+      type: ${IDP_TYPE:keycloak}
+      client-id: student-api

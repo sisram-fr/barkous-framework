@@ -1,0 +1,8 @@
+com.sqidram.barkousframework.web.BarkousWebAutoConfiguration
+com.sqidram.barkousframework.data.BarkousDataAutoConfiguration
+com.sqidram.barkousframework.security.config.BarkousSecurityAutoConfiguration
+com.sqidram.barkousframework.security.config.BarkousSecurityGuardAutoConfiguration
+com.sqidram.barkousframework.restclient.BarkousRestClientAutoConfiguration
+com.sqidram.barkousframework.batch.BarkousBatchAutoConfiguration
+com.sqidram.barkousframework.cqrs.BarkousCqrsAutoConfiguration
+com.sqidram.barkousframework.ddd.BarkousDomainServicesAutoConfiguration

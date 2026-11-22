@@ -1,157 +1,379 @@
 <a id="readme-top"></a>
-<!-- PROJECT SHIELDS -->
 [![Quality gate][sonarqube-shield]][sonarqube-url]
 [![Build Status][jenkins-shield]][jenkins-url]
 
-<!-- PROJECT LOGO -->
-<br />
 <div align="center">
   <a href="https://github.com/sisram-fr/barkous-framework">
     <img src="images/barkous-framework-logo.png" alt="Logo" width="200" height="200">
   </a>
 
-<h3 align="center">barkous Framework</h3>
+<h3 align="center">Barkous Framework</h3>
 
   <p align="center">
-    The Barkous Framework is built on top of Spring Boot Framework and uses Spring Security.
-    It is based on an Onion Architecture and can be re-used for almost all the business cases.
+    A Spring Boot base for business applications built with DDD, hexagonal architecture and CQRS.
     <br />
-    <a href="https://github.com/sisram-fr/barkous-framework"><strong>Explore the docs »</strong></a>
-    <br />
-    <br />
-    ·<a href="https://github.com/sisram-fr/barkous-framework/issues/new?labels=bug&template=bug-report---.md">Report Bug</a>
-    ·<a href="https://github.com/sisram-fr/barkous-framework/issues/new?labels=enhancement&template=feature-request---.md">Request Feature</a>
+    <a href="https://github.com/sisram-fr/barkous-framework/issues/new?labels=bug">Report a bug</a>
+    ·
+    <a href="https://github.com/sisram-fr/barkous-framework/issues/new?labels=enhancement">Request a feature</a>
   </p>
 </div>
 
+[![Java][java]][java-url] [![Gradle][gradle]][gradle-url] [![SpringBoot][spring-boot]][spring-boot-url] [![SpringSecurity][spring-security]][spring-security-url]
 
+## What is Barkous?
 
-<!-- TABLE OF CONTENTS -->
-<details>
-  <summary>Table of Contents</summary>
-  <ol>
-    <li>
-      <a href="#about-the-project">About The Project</a>
-      <ul>
-        <li><a href="#built-with">Built With</a></li>
-      </ul>
-    </li>
-    <li>
-      <a href="#getting-started">Getting Started</a>
-      <ul>
-        <li><a href="#prerequisites">Prerequisites</a></li>
-        <li><a href="#installation">Installation</a></li>
-      </ul>
-    </li>
-    <li><a href="#usage">Usage</a></li>
-    <li><a href="#roadmap">Roadmap</a></li>
-    <li><a href="#contributing">Contributing</a></li>
-    <li><a href="#license">License</a></li>
-    <li><a href="#contact">Contact</a></li>
-    <li><a href="#acknowledgments">Acknowledgments</a></li>
-  </ol>
-</details>
+Barkous gives a Spring Boot application everything it needs to follow the
+[Explicit Architecture](https://herbertograca.com/2017/11/16/explicit-architecture-01-ddd-hexagonal-onion-clean-cqrs-how-i-put-it-all-together/):
 
-### Built With
+- **DDD building blocks**: aggregates, value objects, typed identifiers, domain events, domain
+  services that stay plain Java.
+- **CQRS**: commands and queries sent through a bus to their handler, in a transaction.
+- **Architecture checks**: ArchUnit rules that fail the build when a layer depends on the wrong one.
+- **Ready-made features**: REST errors, paging, safe search, security with any identity provider,
+  REST clients and batches. Each one switches on by itself.
+- **Ready-made CRUD** for the simple parts of an application.
 
-* [![Java][java]][java-url]
-* [![Maven][Maven]][maven-url]
-* [![SpringBoot][spring-boot]][spring-boot-url]
-* [![SpringSecurity][spring-security]][spring-security-url]
+## Modules
 
-<p align="right">(<a href="#readme-top">back to top</a>)</p>
+| Module | What it contains |
+|--------|------------------|
+| `barkous-kernel` | Plain Java, no Spring. DDD and CQRS types, paging, search, errors. Your domain depends only on this. |
+| `barkous-spring-boot-starter` | The Spring side: one auto-configuration per feature. |
+| `barkous-archunit` | The architecture rules and the Spring Modulith strategy, for your tests. |
+| `example/student` | A complete example application: students, courses, grades and report cards. See its [README](example/README.md). |
 
-<!-- GETTING STARTED -->
+## Quick start
 
-## Getting Started
+Add the starter with the features you need, one declaration per feature (Gradle):
 
-This is an example of how you may give instructions on setting up your project locally.
-To get a local copy up and running follow these simple example steps.
+```kotlin
+dependencies {
+    val barkous = "com.sqidram.barkousframework:barkous-spring-boot-starter:<version>"
+    implementation(barkous) { capabilities { requireFeature("web") } }
+    implementation(barkous) { capabilities { requireFeature("data") } }
+    implementation(barkous) { capabilities { requireFeature("security") } }
 
-### Prerequisites
+    testImplementation("com.sqidram.barkousframework:barkous-archunit:<version>")
+    testImplementation("org.springframework.modulith:spring-modulith-core")
+}
+```
 
-You need to install :
+With Maven, add the Spring Boot starters of the features you use (`spring-boot-starter-webmvc`,
+`spring-boot-starter-data-jpa`...): the starter switches on what it finds.
 
-* JDK 21
-* Apache Maven
+Barkous runs on Spring Boot 4.2 and Java 25.
 
-<!-- USAGE EXAMPLES -->
+| Feature | Library | What you get |
+|---------|---------|--------------|
+| always | | `CommandBus`, `QueryBus`, `DomainEventPublisher`, domain services (jMolecules `@Service`) as beans |
+| `web` | Spring MVC | error answers, `PageQuery` parameters, `CrudRestController` |
+| `data` | Spring Data JPA | safe search, `EntitySearch`, `JpaCrudService` |
+| `security` | OAuth2 resource server | JWT check, identity provider presets, `@PreAuthorize` |
+| `restClient` | OpenFeign | token relay, error decoding |
+| `oauth2Client` | OAuth2 client | application tokens for the REST clients |
+| `batch` | Spring Batch | job launcher, job summaries, exit codes |
 
-## Usage
+No `@ComponentScan` is needed.
 
-_Under construction_
+## How to build an application
 
-<p align="right">(<a href="#readme-top">back to top</a>)</p>
+[`example/`](example/README.md) is a complete application: a school that enrolls students, keeps
+the catalog of courses, records grades and computes report cards. Its README explains each part
+with diagrams. This section gives the main ideas.
 
-<!-- ROADMAP -->
+### One package per business module
 
-## Roadmap
+Each direct sub-package of the application is a **module**: `student`, `grading`, `course`... A
+module has a public part, that other modules may use, and an `internal` part, that only the module
+itself uses:
 
-- [ ] First Version
+```
+com.example.order
+├── OrderCatalog              public API, only when other modules must call it
+├── domain                    plain Java
+│   ├── aggregate             public: the aggregates and their typed ids
+│   ├── valueobject           public
+│   ├── event                 public: other modules listen to these events
+│   ├── service               domain services, hidden
+│   └── repository            repository ports, hidden
+└── internal                  hidden
+    ├── application           command, query, listener, port...
+    ├── persistence           entity, repository, adapter
+    └── web                   controller
+```
 
-See the [open issues](https://github.com/sisram-fr/barkous-framework/issues) for a full list of proposed features (and
-known issues).
+The `platform` module holds the shared technical code (configuration, clock...). Every module may
+use it; it does not know the business modules.
 
-<!-- CONTRIBUTING -->
+### Inside a module: the rings
+
+```mermaid
+flowchart LR
+    C["Controller<br/>(infrastructure)"] -->|"CommandBus / QueryBus"| H["Handler<br/>(application)"]
+    H --> D["Aggregate + domain service<br/>(domain, plain Java)"]
+    H --> R["Repository port<br/>(domain)"]
+    A["JPA adapter<br/>(infrastructure)"] -.->|implements| R
+```
+
+- The domain is plain Java: aggregates, value objects, events, domain services (jMolecules
+  `@Service`, declared as beans by Barkous) and repository ports.
+- The application ring holds the commands, queries, their handlers and the event listeners. A
+  handler runs in a transaction.
+- The infrastructure holds the controllers, JPA entities and adapters.
+- Simple reference data uses the ready-made CRUD (`JpaCrudService`, `CrudRestController`).
+
+### How modules talk to each other
+
+There are three ways. Pick the one that fits, in this order:
+
+```mermaid
+flowchart LR
+    student -- "1. event<br/>StudentEnrolledEvent" --> grading
+    grading -- "2. call<br/>CourseCatalog" --> course
+    course -. "3. reversed port<br/>CourseDeletionCheck" .-> grading
+```
+
+| Way | When | How |
+|-----|------|-----|
+| **1. Event** | A module tells that something happened. It does not know who reacts. | The event lives in `domain.event` of the module that publishes it. The other module reacts in an `@ApplicationModuleListener`. |
+| **2. Call** | A module needs an answer now. | The called module offers an interface in its root package (`CourseCatalog`), marked `@ApplicationRing`. |
+| **3. Reversed port** | A module needs an answer from modules that depend on it. | It declares an interface in its root package (`CourseDeletionCheck`); the other modules implement it. No cycle. |
+
+Some rules hold for the three ways:
+
+- **No cycle**: if `grading` uses `course`, then `course` must not use `grading`. Use an event or a
+  reversed port to go the other way.
+- **Ids, not objects**: an aggregate keeps the typed id of an aggregate of another module
+  (`StudentId`), never the object itself, and never a JPA relation across modules.
+- **Events are not lost**: with the Spring Modulith event publication registry, each event is
+  stored in the database, in the same transaction as the change. It stays there until every
+  listener has handled it, and is sent again after a crash.
+- **An event belongs to the module that publishes it**, never to the module that listens. A new
+  listener must not change the publisher.
+
+## Check the architecture
+
+Two tests check the whole application on every build. Add them to your tests:
+
+```kotlin
+testImplementation("com.sqidram.barkousframework:barkous-archunit:<version>")
+testImplementation("org.springframework.modulith:spring-modulith-core")
+```
+
+**ArchUnit** checks the rings and the names inside each module:
+
+```java
+@AnalyzeClasses(packages = "com.example", importOptions = ImportOption.DoNotIncludeTests.class)
+class ArchitectureTest {
+    @ArchTest static final ArchRule barkous = BarkousArchitectureRules.all();
+
+    // Optional: keep each library in the adapters that wrap it
+    @ArchTest static final ArchRule jpa =
+            BarkousArchitectureRules.libraryOnlyIn("jakarta.persistence..", "..internal.persistence..");
+}
+```
+
+Mark your packages with the jMolecules rings (`@DomainRing`, `@ApplicationRing`,
+`@InfrastructureRing`) in `package-info.java`. The rules then check that:
+
+- the rings only depend inward (domain, then application, then infrastructure); a ring put on
+  `domain` also covers `domain.aggregate`, `domain.service`...;
+- the domain uses no Spring, JPA, Jackson...;
+- the application uses no infrastructure library;
+- adapters go through ports: a controller (`@PrimaryAdapter`) never calls a `@SecondaryAdapter`;
+- no class calls a controller;
+- the `internal` packages of a module are only used by that module;
+- the `platform` module does not depend on the business modules;
+- commands, queries and events are immutable;
+- handlers live in the application ring;
+- the jMolecules DDD rules hold (aggregates reference each other by id...);
+- the naming convention below holds.
+
+Put the public API of a module in `@ApplicationRing`: without a ring, the rules cannot see that a
+domain calls it.
+
+**[Spring Modulith](https://spring.io/projects/spring-modulith)** checks the modules: no cycle, and
+a module only uses the public part of another one. Tell it which part is public with the Barkous
+strategy, in `application.yaml`:
+
+```yaml
+spring.modulith.detection-strategy: com.sqidram.barkousframework.archunit.BarkousModuleDetectionStrategy
+```
+
+With it, the public part of a module is its root package, `domain.aggregate`, `domain.valueobject`
+and `domain.event`, and the `platform` module is fully open. You do not need any `@NamedInterface`.
+
+```java
+class ModularityTest {
+    static final ApplicationModules MODULES = ApplicationModules.of(MyApplication.class);
+
+    @Test void modulesRespectTheirBoundaries() { MODULES.verify(); }
+
+    // Diagrams of the modules in build/spring-modulith-docs
+    @Test void writeTheModuleDocumentation() { new Documenter(MODULES).writeDocumentation(); }
+}
+```
+
+The two tools work together: ArchUnit sees inside a module, Spring Modulith sees between modules.
+The [example](example/README.md#what-the-build-checks) lists the mistakes each one catches.
+
+### Naming convention
+
+The package tells what a class is; a class with a technical role ends with that role.
+`BarkousArchitectureRules.namingConventions()` checks it on every build:
+
+| Kind | Package | Name |
+|------|---------|------|
+| Aggregate root | `domain.aggregate` | business noun: `Student` |
+| Value object | `domain.valueobject` | business noun: `Email`, `Grade` |
+| Domain event | `domain.event` | `...Event` |
+| Domain service | `domain.service` | `...Service` |
+| Repository (port) | `domain.repository` | `...Repository` |
+| Command and its handler | `application.command` | `...Command`, `...Handler` |
+| Query and its handler | `application.query` | `...Query`, `...Handler` |
+| Event listener | `application.listener` | `...Listener` |
+| Secondary adapter | `...adapter` | `...Adapter` |
+| JPA entity | `persistence.entity` | `...Entity` |
+
+## REST APIs
+
+**Paging**: `?page=0&size=20&sort=name,desc`. The `sort` parameter can be repeated. A list is
+answered with:
+
+```json
+{
+  "content": [ { "id": "...", "name": "Ada Lovelace" } ],
+  "page": { "number": 0, "size": 20, "totalElements": 1, "totalPages": 1 },
+  "sort": [ { "property": "name", "direction": "DESC" } ]
+}
+```
+
+**Search**: `?q=name:startWith:Al,credits:gte:5:or`, that is `field:operator:value[:logic]`.
+
+- Operators: `eq`, `like`, `contains`, `startWith`, `endWith`, `gt`, `gte`, `lt`, `lte`.
+- Logic: `and` (default), `andNot`, `or`, `orNot`.
+- Only `@Queryable` fields can be searched and sorted. `@Queryable(operators = ...)` limits the
+  operators, `@Queryable(sortable = false)` forbids sorting. Anything else gets a 400.
+- Limits: `barkous.search.max-criteria` (10), `max-value-length` (100), `max-page-size` (100).
+- Built on JPA Criteria and Spring Data `Specification`: nothing is generated at build time. In a
+  read model, use `EntitySearch`, or any other tool (SQL, jOOQ...) behind the port.
+
+**Errors** always have the same JSON body (`ErrorPayload`, with a correlation id also written in
+the logs):
+
+| Status | When |
+|--------|------|
+| 400 | invalid input, wrong search, refused business rule (`DomainException`) |
+| 401 / 403 | no valid token / missing role |
+| 404 | `NotFoundException` |
+| 500 / 503 | technical error (`InfrastructureException`), details stay in the logs |
+
+## Security
+
+Security is **on by default**: the application is an OAuth2 resource server and every request needs
+a valid JWT, except `barkous.security.public-paths`. A web application without the security feature
+refuses to start.
+
+Any OpenID Connect provider works. Keycloak is the one recommended by Sqidram.
+
+```yaml
+spring.security.oauth2.resourceserver.jwt:
+  issuer-uri: https://idp.example.com/realms/my-realm
+  audiences: my-api
+barkous.security.identity-provider:
+  type: keycloak      # keycloak | entra-id | generic
+  client-id: my-api   # Keycloak: also reads the roles of this client
+```
+
+| Type | User name from | Roles from |
+|------|----------------|------------|
+| `keycloak` | `preferred_username`, `email`, `sub` | `realm_access.roles`, `resource_access.<client-id>.roles` |
+| `entra-id` | `preferred_username`, `upn`, `email`, `oid`, `sub` | `roles` |
+| `generic` | `email`, `preferred_username`, `username`, `sub` | `roles` |
+
+Change the claims with `principal-claims` and `roles-claims`, or declare your own
+`IdentityProviderProfile` bean. If your users and rights live in your own system, implement the
+`UserDirectory` port.
+
+In code: `@PreAuthorize("hasRole('STUDENT_ADMIN')")` and
+`@AuthenticationPrincipal AuthenticatedUser user`.
+
+**Without security**: `barkous.security.enabled=false` is only accepted with the `local`, `dev` or
+`test` profile. Every request then runs as `barkous.security.dev-user`.
+
+**Calling other services**: the `restClient` feature sends the token of the current user with each
+Feign call. Outside a user request (a batch), add `oauth2Client` and set
+`barkous.rest-client.oauth2.client-registration-id` to a `client_credentials` registration.
+
+## Run the example
+
+See [`example/README.md`](example/README.md#run-it): Docker starts PostgreSQL and Keycloak, and a
+few `curl` commands go from a new course to a report card.
+
+## Build
+
+You need a JDK 17 or later to start Gradle. The project is built with Java 25, downloaded
+automatically if needed.
+
+```sh
+./gradlew build           # compile, tests, architecture rules, format check
+./gradlew spotlessApply   # format the code
+```
+
+## Continuous integration
+
+GitHub Actions run on every push to `main` and every pull request:
+
+| Workflow | Job | What it checks |
+|----------|-----|----------------|
+| Build | Format | `./gradlew spotlessCheck` (fix with `spotlessApply`) |
+| Build | Build and tests | `./gradlew build`: tests, integration tests, architecture rules |
+| Security | Secrets | [gitleaks](https://github.com/gitleaks/gitleaks) with `.gitleaks.toml` |
+| Security | Static analysis | [Semgrep](https://semgrep.dev), Java and OWASP Top 10 rules, fails on any finding |
+| Security | New dependencies | on pull requests of a public repository, refuses a dependency with a high vulnerability |
+| Security | Known vulnerabilities | OWASP Dependency-Check, fails from CVSS 7; also every Monday |
+
+The reports of Semgrep and OWASP are kept as artifacts of each run. When the repository is public,
+they also appear in the **Security** tab (code scanning is free for public repositories only).
+Files Semgrep must skip go in `.semgrepignore`. OWASP needs a free
+[NVD API key](https://nvd.nist.gov/developers/request-an-api-key) in the `NVD_API_KEY` secret of
+the repository. False positives go in `config/dependency-check-suppressions.xml`, with a reason.
+
+Locally:
+
+```sh
+gitleaks dir . --config .gitleaks.toml
+docker run --rm -v "$PWD:/src" -w /src semgrep/semgrep:1.185.0 \
+  semgrep scan --config p/java --config p/owasp-top-ten --metrics=off --error
+NVD_API_KEY=... ./gradlew dependencyCheckAggregate   # report in build/reports
+```
+
+Actions are pinned by commit SHA; Dependabot keeps them and the dependencies up to date.
 
 ## Contributing
 
-Contributions are what make the open source community such an amazing place to learn, inspire, and create. Any
-contributions you make are **greatly appreciated**.
-
-If you have a suggestion that would make this better, please fork the repo and create a pull request. You can also
-simply open an issue with the tag "enhancement".
-Don't forget to give the project a star! Thanks again!
-
-1. Fork the Project
-2. Create your Feature Branch (`git checkout -b feature/AmazingFeature`)
-3. Commit your Changes (`git commit -m 'Add some AmazingFeature'`)
-4. Push to the Branch (`git push origin feature/AmazingFeature`)
-5. Open a Pull Request
-
-
-<!-- LICENSE -->
-
-<!-- CONTACT -->
+Ideas and fixes are welcome: open an issue, or fork the project and send a pull request from a
+feature branch.
 
 ## Contact
 
-Said LASRAM
+Said LASRAM · [![LinkedIn][linkedin-shield]][linkedin-url]
 
-Project Link: [https://github.com/sisram-fr/barkous-framework](https://github.com/sisram-fr/barkous-framework)
+Project: [github.com/sisram-fr/barkous-framework](https://github.com/sisram-fr/barkous-framework)
 
-Social Link: [![LinkedIn][linkedin-shield]][linkedin-url]
-
-<!-- MARKDOWN LINKS & IMAGES -->
-<!-- https://www.markdownguide.org/basic-syntax/#reference-style-links -->
-
-[license-shield]: https://img.shields.io/github/license/github_username/repo_name.svg?style=for-the-badge
-
-[license-url]: https://github.com/sisram-fr/barkous-framework/blob/master/LICENSE.txt
+<p align="right">(<a href="#readme-top">back to top</a>)</p>
 
 [sonarqube-shield]: https://sonarqube.sqidram.com/api/project_badges/quality_gate?project=fr.sisram.barkousframework%3Abarkousframework-parent&token=REMOVED_BADGE_TOKEN
-
 [sonarqube-url]: https://sonarqube.sqidram.com/dashboard?id=fr.sisram.barkousframework%3Abarkousframework-parent
-
 [jenkins-shield]: https://jenkins.sqidram.com/buildStatus/icon?job=barkous-framework%2Fmain
 [jenkins-url]: https://jenkins.sqidram.com/job/barkous-framework/
-
 [linkedin-shield]: https://img.shields.io/badge/-LinkedIn-black.svg?style=for-the-badge&logo=linkedin&colorB=555
-
 [linkedin-url]: https://linkedin.com/in/said-lasram
-
-[spring-boot]: https://img.shields.io/badge/Spring&nbsp;Boot-4A4A55?style=for-the-badge&logo=springboot&logoColor=#6DB33F
-
+[java]: https://img.shields.io/badge/Java&nbsp;25-DD0031?style=for-the-badge&logo=openjdk&logoColor=white
+[java-url]: https://openjdk.org/
+[gradle]: https://img.shields.io/badge/Gradle-02303A?style=for-the-badge&logo=gradle&logoColor=white
+[gradle-url]: https://gradle.org/
+[spring-boot]: https://img.shields.io/badge/Spring&nbsp;Boot-4A4A55?style=for-the-badge&logo=springboot&logoColor=6DB33F
 [spring-boot-url]: https://spring.io/projects/spring-boot
-
-[spring-security]: https://img.shields.io/badge/Spring&nbsp;Security-4A4A55?style=for-the-badge&logo=springsecurity&logoColor=#6DB33F
-
+[spring-security]: https://img.shields.io/badge/Spring&nbsp;Security-4A4A55?style=for-the-badge&logo=springsecurity&logoColor=6DB33F
 [spring-security-url]: https://spring.io/projects/spring-security
-
-[java]: https://img.shields.io/badge/JDK&nbsp;21-DD0031?style=for-the-badge&logo=eclipseadoptium&logoColor=#FF1464
-
-[java-url]: https://java.com/
-
-[maven]: https://img.shields.io/badge/Apache&nbsp;Maven-EE672F?style=for-the-badge&logo=ApacheMaven&logoColor=#FF1464
-
-[maven-url]: https://maven.apache.org/

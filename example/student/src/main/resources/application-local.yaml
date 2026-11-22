@@ -1,0 +1,28 @@
+# Local development: PostgreSQL and Keycloak are started by Spring Boot from ../compose.yaml.
+# Run from the repository root: ./gradlew :example:student-api:bootRun --args='--spring.profiles.active=local'
+spring:
+  docker:
+    compose:
+      enabled: true
+      file: ../compose.yaml
+      lifecycle-management: start-only
+  datasource:
+    url: jdbc:postgresql://localhost:5432/barkous
+    username: barkous
+    password: barkous
+  jpa:
+    hibernate:
+      ddl-auto: create
+  security:
+    oauth2:
+      resourceserver:
+        jwt:
+          issuer-uri: http://localhost:8180/realms/barkous
+          audiences: student-api
+barkous:
+  security:
+    identity-provider:
+      type: keycloak
+      client-id: student-api
+    cors:
+      allowed-origins: http://localhost:3000,http://localhost:5173

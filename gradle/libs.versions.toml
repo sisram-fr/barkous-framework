@@ -1,0 +1,80 @@
+[versions]
+java = "25"
+spring-boot = "4.2.0"
+spring-cloud = "2026.0.0"
+spring-dependency-management = "1.1.7"
+springdoc = "3.2.1"
+mapstruct = "1.6.3"
+lombok-mapstruct-binding = "0.2.0"
+jacoco = "0.8.16"
+spotless = "8.12.0"
+# Pinned: another version formats the code differently and breaks spotlessCheck
+google-java-format = "2.0.0"
+sonarqube = "7.6.0.18749"
+dependency-check = "13.0.0"
+jmolecules = "2025.0.2"
+jspecify = "1.0.0"
+archunit = "1.5.1"
+spring-modulith = "2.2.0"
+
+[libraries]
+# Versions managed by the Spring Boot / Spring Cloud BOMs are declared without version
+spring-boot-autoconfigure = { module = "org.springframework.boot:spring-boot-autoconfigure" }
+spring-boot-autoconfigure-processor = { module = "org.springframework.boot:spring-boot-autoconfigure-processor" }
+spring-boot-configuration-processor = { module = "org.springframework.boot:spring-boot-configuration-processor" }
+spring-boot-starter = { module = "org.springframework.boot:spring-boot-starter" }
+spring-boot-starter-actuator = { module = "org.springframework.boot:spring-boot-starter-actuator" }
+spring-boot-starter-batch = { module = "org.springframework.boot:spring-boot-starter-batch-jdbc" }
+spring-boot-starter-data-jpa = { module = "org.springframework.boot:spring-boot-starter-data-jpa" }
+spring-boot-starter-security = { module = "org.springframework.boot:spring-boot-starter-security" }
+spring-boot-starter-oauth2-resource-server = { module = "org.springframework.boot:spring-boot-starter-security-oauth2-resource-server" }
+spring-boot-starter-oauth2-client = { module = "org.springframework.boot:spring-boot-starter-security-oauth2-client" }
+spring-boot-starter-json = { module = "org.springframework.boot:spring-boot-starter-jackson" }
+spring-boot-docker-compose = { module = "org.springframework.boot:spring-boot-docker-compose" }
+caffeine = { module = "com.github.ben-manes.caffeine:caffeine" }
+spring-boot-starter-test = { module = "org.springframework.boot:spring-boot-starter-test" }
+spring-boot-starter-validation = { module = "org.springframework.boot:spring-boot-starter-validation" }
+spring-boot-starter-web = { module = "org.springframework.boot:spring-boot-starter-webmvc" }
+spring-boot-starter-webmvc-test = { module = "org.springframework.boot:spring-boot-starter-webmvc-test" }
+spring-boot-starter-data-jpa-test = { module = "org.springframework.boot:spring-boot-starter-data-jpa-test" }
+spring-boot-starter-batch-test = { module = "org.springframework.boot:spring-boot-starter-batch-test" }
+spring-web = { module = "org.springframework:spring-web" }
+spring-webmvc = { module = "org.springframework:spring-webmvc" }
+spring-batch-test = { module = "org.springframework.batch:spring-batch-test" }
+spring-security-test = { module = "org.springframework.security:spring-security-test" }
+spring-cloud-starter-openfeign = { module = "org.springframework.cloud:spring-cloud-starter-openfeign" }
+jakarta-servlet-api = { module = "jakarta.servlet:jakarta.servlet-api" }
+jakarta-persistence-api = { module = "jakarta.persistence:jakarta.persistence-api" }
+lombok = { module = "org.projectlombok:lombok" }
+h2 = { module = "com.h2database:h2" }
+postgresql = { module = "org.postgresql:postgresql" }
+junit-platform-launcher = { module = "org.junit.platform:junit-platform-launcher" }
+
+# Versions not managed by the BOMs
+springdoc-openapi-webmvc-ui = { module = "org.springdoc:springdoc-openapi-starter-webmvc-ui", version.ref = "springdoc" }
+mapstruct = { module = "org.mapstruct:mapstruct", version.ref = "mapstruct" }
+mapstruct-processor = { module = "org.mapstruct:mapstruct-processor", version.ref = "mapstruct" }
+lombok-mapstruct-binding = { module = "org.projectlombok:lombok-mapstruct-binding", version.ref = "lombok-mapstruct-binding" }
+jspecify = { module = "org.jspecify:jspecify", version.ref = "jspecify" }
+jmolecules-bom = { module = "org.jmolecules:jmolecules-bom", version.ref = "jmolecules" }
+jmolecules-ddd = { module = "org.jmolecules:jmolecules-ddd" }
+jmolecules-hexagonal-architecture = { module = "org.jmolecules:jmolecules-hexagonal-architecture" }
+jmolecules-onion-architecture = { module = "org.jmolecules:jmolecules-onion-architecture" }
+jmolecules-cqrs-architecture = { module = "org.jmolecules:jmolecules-cqrs-architecture" }
+jmolecules-events = { module = "org.jmolecules:jmolecules-events" }
+jmolecules-archunit = { module = "org.jmolecules.integrations:jmolecules-archunit" }
+archunit = { module = "com.tngtech.archunit:archunit", version.ref = "archunit" }
+archunit-junit5 = { module = "com.tngtech.archunit:archunit-junit5", version.ref = "archunit" }
+spring-modulith-api = { module = "org.springframework.modulith:spring-modulith-api" }
+spring-modulith-core = { module = "org.springframework.modulith:spring-modulith-core" }
+spring-modulith-docs = { module = "org.springframework.modulith:spring-modulith-docs" }
+spring-modulith-events-api = { module = "org.springframework.modulith:spring-modulith-events-api" }
+spring-modulith-events-jpa = { module = "org.springframework.modulith:spring-modulith-events-jpa" }
+spring-modulith-events-jackson = { module = "org.springframework.modulith:spring-modulith-events-jackson" }
+
+# Gradle plugins used by the convention plugins (build-logic)
+plugin-spring-boot = { module = "org.springframework.boot:spring-boot-gradle-plugin", version.ref = "spring-boot" }
+plugin-spring-dependency-management = { module = "io.spring.gradle:dependency-management-plugin", version.ref = "spring-dependency-management" }
+plugin-spotless = { module = "com.diffplug.spotless:spotless-plugin-gradle", version.ref = "spotless" }
+plugin-dependency-check = { module = "org.owasp:dependency-check-gradle", version.ref = "dependency-check" }
+plugin-sonarqube = { module = "org.sonarsource.scanner.gradle:sonarqube-gradle-plugin", version.ref = "sonarqube" }

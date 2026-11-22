@@ -78,11 +78,28 @@ public class BarkousSecurityProperties {
         private long cacheMaxSize = 10_000;
     }
 
-    /** Cross-origin settings. No origin is allowed unless listed. */
+    /**
+     * Cross-origin settings. No origin is allowed unless listed. A wildcard origin ({@code *}) is
+     * refused at startup: use {@link #allowAnyOrigin} to open the API to every site on purpose.
+     */
     @Data
     public static class Cors {
 
+        /** Exact origins, written {@code scheme://host[:port]}. */
         private List<String> allowedOrigins = new ArrayList<>();
+
+        /**
+         * Sub-domains of one domain, written {@code scheme://*.domain.tld[:port]}. A pattern that
+         * matches every site is refused.
+         */
+        private List<String> allowedOriginPatterns = new ArrayList<>();
+
+        /**
+         * Lets every web site call the API ({@code Access-Control-Allow-Origin: *}). Only for a
+         * public API that uses Bearer tokens: it is refused with {@link #allowCredentials} and with
+         * a list of origins, and a warning is logged at startup.
+         */
+        private boolean allowAnyOrigin = false;
 
         private List<String> allowedMethods =
                 new ArrayList<>(List.of("GET", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"));

@@ -83,22 +83,16 @@ public class BarkousSecurityAutoConfiguration {
 
     /**
      * CORS configuration used by the filter chains. No origin is allowed unless listed in {@code
-     * barkous.security.cors.allowed-origins}. Named {@code corsConfigurationSource} so that Spring
-     * Security picks it up.
+     * barkous.security.cors.allowed-origins} or {@code allowed-origin-patterns}. A wildcard origin
+     * stops the application at startup (see {@link CorsSettings}). Named {@code
+     * corsConfigurationSource} so that Spring Security picks it up.
      */
     @Bean
     @ConditionalOnMissingBean(name = "corsConfigurationSource")
     public CorsConfigurationSource corsConfigurationSource(BarkousSecurityProperties properties) {
         UrlBasedCorsConfigurationSource source = new UrlBasedCorsConfigurationSource();
-        BarkousSecurityProperties.Cors cors = properties.getCors();
-        if (!cors.getAllowedOrigins().isEmpty()) {
-            CorsConfiguration configuration = new CorsConfiguration();
-            configuration.setAllowedOrigins(cors.getAllowedOrigins());
-            configuration.setAllowedMethods(cors.getAllowedMethods());
-            configuration.setAllowedHeaders(cors.getAllowedHeaders());
-            configuration.setExposedHeaders(cors.getExposedHeaders());
-            configuration.setAllowCredentials(cors.isAllowCredentials());
-            configuration.setMaxAge(cors.getMaxAge());
+        CorsConfiguration configuration = CorsSettings.toConfiguration(properties.getCors());
+        if (configuration != null) {
             source.registerCorsConfiguration("/**", configuration);
         }
         return source;

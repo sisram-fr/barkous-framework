@@ -268,6 +268,55 @@ the logs):
 | 404 | `NotFoundException` |
 | 500 / 503 | technical error (`InfrastructureException`), details stay in the logs |
 
+### Database sessions: open-in-view is off
+
+Spring Boot turns on `spring.jpa.open-in-view` by default. It keeps the database session open
+until the HTTP answer is written, so a lazy relation can still be loaded in the controller or by
+Jackson. Barkous turns it off, because it:
+
+- runs hidden SQL queries outside any transaction, often one per row (N+1);
+- keeps a pooled connection for the whole request, even during a slow remote call;
+- hides code that only works by chance.
+
+Every read and write already runs in a transaction, which closes before the controller maps the
+result:
+
+```mermaid
+sequenceDiagram
+    participant C as Controller
+    participant B as Bus or CRUD service
+    participant DB as Database
+
+    C->>B: command, query or CRUD call
+    Note over B,DB: transaction open
+    B->>DB: SQL
+    DB-->>B: rows
+    Note over B,DB: transaction closed
+    B-->>C: view or entity (detached)
+    C->>C: map to JSON, no SQL here
+```
+
+- **Commands and queries**: the bus opens the transaction (read-only for a query). The read model
+  returns views (records), not JPA entities.
+- **Ready-made CRUD**: `JpaCrudService` opens the transaction itself (read-only for the reads), so
+  a subclass needs no `@Transactional`. The entity leaves the service detached:
+  - a lazy relation read by the mapper must be loaded first. List it in `fetchedRelations()`, and
+    add `@BatchSize` on it so a page loads it in one query, not one query per row:
+
+    ```java
+    @Override
+    protected Set<String> fetchedRelations() {
+        return Set.of("topics");
+    }
+    ```
+
+    A lazy relation that is not listed fails with `LazyInitializationException` (a 500 answer);
+  - `PUT` and `PATCH` save a detached entity in a new transaction (JPA `merge`). `PATCH` reads it
+    first, in another transaction: add a `@Version` field to refuse a change made by someone else
+    in between.
+
+An application can still set `spring.jpa.open-in-view: true`, but it should not need it.
+
 ## Security
 
 Security is **on by default**: the application is an OAuth2 resource server and every request needs
@@ -300,6 +349,29 @@ In code: `@PreAuthorize("hasRole('STUDENT_ADMIN')")` and
 
 **Without security**: `barkous.security.enabled=false` is only accepted with the `local`, `dev` or
 `test` profile. Every request then runs as `barkous.security.dev-user`.
+
+**CORS**: no origin is allowed by default. List the web applications that may call the API:
+
+```yaml
+barkous.security.cors:
+  allowed-origins: https://app.example.com,http://localhost:5173   # scheme://host[:port]
+  allowed-origin-patterns: https://*.example.com                    # sub-domains of one domain
+```
+
+The application refuses to start when an origin is `*` or `null`, has a path or a trailing slash,
+or when a pattern matches every site. With `allow-credentials: true`, `*` is also refused in
+`allowed-headers`, `allowed-methods` and `exposed-headers`.
+
+**A public API** that any web site may call says it on purpose:
+
+```yaml
+barkous.security.cors:
+  allow-any-origin: true   # Access-Control-Allow-Origin: *
+```
+
+It is safe for an API that uses Bearer tokens: the browser never sends the token by itself. It is
+refused with `allow-credentials: true` and with a list of origins, and a warning is logged at
+startup.
 
 **Calling other services**: the `restClient` feature sends the token of the current user with each
 Feign call. Outside a user request (a batch), add `oauth2Client` and set

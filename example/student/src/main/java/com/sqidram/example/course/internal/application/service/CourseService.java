@@ -10,15 +10,14 @@ import com.sqidram.example.course.internal.persistence.entity.CourseEntity;
 import com.sqidram.example.course.internal.persistence.repository.CourseRepository;
 import java.util.List;
 import java.util.Optional;
+import java.util.Set;
 import org.springframework.stereotype.Service;
-import org.springframework.transaction.annotation.Transactional;
 
 /**
- * Create, read, update and search courses, all inherited from {@link JpaCrudService}. A course is
- * only deleted when no other module still needs it.
+ * Create, read, update and search courses, all inherited from {@link JpaCrudService}, which also
+ * opens the transactions. A course is only deleted when no other module still needs it.
  */
 @Service
-@Transactional
 public class CourseService extends JpaCrudService<CourseRepository, CourseEntity, Long> {
 
     private final List<CourseDeletionCheck> deletionChecks;
@@ -29,6 +28,12 @@ public class CourseService extends JpaCrudService<CourseRepository, CourseEntity
             List<CourseDeletionCheck> deletionChecks) {
         super(repository, searchSupport);
         this.deletionChecks = List.copyOf(deletionChecks);
+    }
+
+    /** The topics are lazy, and {@code CourseResource} shows them. */
+    @Override
+    protected Set<String> fetchedRelations() {
+        return Set.of("topics");
     }
 
     /**

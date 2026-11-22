@@ -65,6 +65,47 @@ class SecurityModeStartupTest {
     }
 
     @Test
+    void aWildcardCorsOriginPreventsStartup() {
+        runner.withBean(JwtDecoder.class, () -> mock(JwtDecoder.class))
+                .withPropertyValues("barkous.security.cors.allowed-origins=*")
+                .run(context -> {
+                    assertThat(context).hasFailed();
+                    assertThat(context.getStartupFailure())
+                            .rootCause()
+                            .hasMessageContaining("barkous.security.cors.allowed-origins");
+                });
+    }
+
+    @Test
+    void anyOriginCanBeAllowedOnPurpose() {
+        runner.withBean(JwtDecoder.class, () -> mock(JwtDecoder.class))
+                .withPropertyValues("barkous.security.cors.allow-any-origin=true")
+                .run(context -> assertThat(context).hasNotFailed());
+    }
+
+    @Test
+    void anyOriginWithCredentialsPreventsStartup() {
+        runner.withBean(JwtDecoder.class, () -> mock(JwtDecoder.class))
+                .withPropertyValues(
+                        "barkous.security.cors.allow-any-origin=true",
+                        "barkous.security.cors.allow-credentials=true")
+                .run(context -> {
+                    assertThat(context).hasFailed();
+                    assertThat(context.getStartupFailure())
+                            .rootCause()
+                            .hasMessageContaining("allow-any-origin");
+                });
+    }
+
+    @Test
+    void listedCorsOriginsAreAcceptedAtStartup() {
+        runner.withBean(JwtDecoder.class, () -> mock(JwtDecoder.class))
+                .withPropertyValues(
+                        "barkous.security.cors.allowed-origins=https://app.example.com,http://localhost:5173")
+                .run(context -> assertThat(context).hasNotFailed());
+    }
+
+    @Test
     void applicationCanPlugItsOwnIdentityProvider() {
         IdentityProviderProfile custom =
                 new IdentityProviderProfile() {

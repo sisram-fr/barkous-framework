@@ -6,6 +6,8 @@ import jakarta.validation.constraints.Min;
 import jakarta.validation.constraints.NotBlank;
 import jakarta.validation.constraints.NotNull;
 import jakarta.validation.constraints.Size;
+import java.util.ArrayList;
+import java.util.List;
 import lombok.AllArgsConstructor;
 import lombok.Builder;
 import lombok.Data;
@@ -31,4 +33,8 @@ public class CourseResource implements RestResource<Long> {
     @Min(1)
     @Max(30)
     private @Nullable Integer credits;
+
+    @Builder.Default
+    @Size(max = 20)
+    private List<@NotBlank @Size(max = 100) String> topics = new ArrayList<>();
 }

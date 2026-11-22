@@ -11,10 +11,14 @@ import java.io.Serializable;
 import java.lang.reflect.ParameterizedType;
 import java.util.Collection;
 import java.util.List;
+import java.util.Set;
+import org.hibernate.Hibernate;
 import org.jmolecules.architecture.hexagonal.SecondaryAdapter;
 import org.jspecify.annotations.Nullable;
+import org.springframework.beans.BeanWrapperImpl;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.data.domain.Example;
+import org.springframework.transaction.annotation.Transactional;
 
 /**
  * Ready-made {@link CrudService} on Spring Data JPA. Extend it once per entity of a supporting
@@ -32,11 +36,17 @@ import org.springframework.data.domain.Example;
  * <p>Search, sorting and autocomplete use {@link EntitySearch}. For a core domain, write command
  * handlers and a read model instead.
  *
+ * <p>Every method runs in a transaction (read-only for the reads): a subclass does not need
+ * {@code @Transactional}. The entity leaves the service detached, because open-in-view is off. A
+ * lazy relation that the REST resource reads must be loaded here: list it in {@link
+ * #fetchedRelations()}.
+ *
  * @param <R> repository type
  * @param <M> entity type
  * @param <ID> identifier type
  */
 @SecondaryAdapter
+@Transactional
 public abstract class JpaCrudService<
                 R extends BarkousRepository<M, ID>,
                 M extends PersistentEntity<ID>,
@@ -69,56 +79,99 @@ public abstract class JpaCrudService<
         return entityType;
     }
 
+    /**
+     * The lazy relations to load before the entity leaves the service, by property name ({@code
+     * "topics"}). The controller maps a detached entity: reading a relation that is not loaded
+     * throws {@code LazyInitializationException}. Add {@code @BatchSize} on the relation so a page
+     * of entities loads it in one query, not one query per row.
+     */
+    protected Set<String> fetchedRelations() {
+        return Set.of();
+    }
+
+    /** Loads the {@link #fetchedRelations()} of the entity, inside the open transaction. */
+    protected M fetch(M entity) {
+        Set<String> relations = fetchedRelations();
+        if (!relations.isEmpty()) {
+            BeanWrapperImpl properties = new BeanWrapperImpl(entity);
+            relations.forEach(
+                    relation -> Hibernate.initialize(properties.getPropertyValue(relation)));
+        }
+        return entity;
+    }
+
+    private List<M> fetchAll(List<M> entities) {
+        entities.forEach(this::fetch);
+        return entities;
+    }
+
+    private PagedResult<M> fetchAll(PagedResult<M> page) {
+        fetchAll(page.content());
+        return page;
+    }
+
     @Override
     public M create(M entity) throws DomainException {
-        return repository.save(entity);
+        return fetch(repository.save(entity));
     }
 
     @Override
     public List<M> createAll(Collection<M> entities) throws DomainException {
-        return repository.saveAll(entities);
+        return fetchAll(repository.saveAll(entities));
     }
 
     @Override
+    @Transactional(readOnly = true)
     public M getById(ID id) throws DomainException {
-        return repository.findById(id).orElseThrow(() -> NotFoundException.of(resourceName(), id));
+        return fetch(
+                repository
+                        .findById(id)
+                        .orElseThrow(() -> NotFoundException.of(resourceName(), id)));
     }
 
     @Override
+    @Transactional(readOnly = true)
     public List<M> getAllByIds(Collection<ID> ids) {
-        return repository.findAllById(ids);
+        return fetchAll(repository.findAllById(ids));
     }
 
     @Override
+    @Transactional(readOnly = true)
     public PagedResult<M> findAll(PageQuery pageQuery) {
-        return search.findAll(pageQuery);
+        return fetchAll(search.findAll(pageQuery));
     }
 
     @Override
+    @Transactional(readOnly = true)
     public PagedResult<M> findByExample(M probe, PageQuery pageQuery) {
         PageQuery query = pageQuery.withMaxSize(searchProperties.getMaxPageSize());
-        return SpringDataPaging.toPagedResult(
-                repository.findAll(
-                        Example.of(probe), SpringDataPaging.toPageable(query, entityType)),
-                query);
+        return fetchAll(
+                SpringDataPaging.toPagedResult(
+                        repository.findAll(
+                                Example.of(probe), SpringDataPaging.toPageable(query, entityType)),
+                        query));
     }
 
     @Override
+    @Transactional(readOnly = true)
     public List<M> findByExample(M probe) {
-        return repository.findAll(Example.of(probe));
+        return fetchAll(repository.findAll(Example.of(probe)));
     }
 
     @Override
+    @Transactional(readOnly = true)
     public PagedResult<M> search(String query, PageQuery pageQuery) {
-        return search.search(query, pageQuery);
+        return fetchAll(search.search(query, pageQuery));
     }
 
     @Override
+    @Transactional(readOnly = true)
     public List<M> search(String query) {
-        return search.search(query);
+        return fetchAll(search.search(query));
     }
 
     @Override
+    @Transactional(readOnly = true)
     public PagedResult<String> findDistinctValues(
             String attribute, @Nullable String prefix, PageQuery pageQuery) {
         return search.distinctValues(attribute, prefix, pageQuery);
@@ -130,6 +183,7 @@ public abstract class JpaCrudService<
     }
 
     @Override
+    @Transactional(readOnly = true)
     public long count() {
         return repository.count();
     }
@@ -146,6 +200,7 @@ public abstract class JpaCrudService<
     }
 
     @Override
+    @Transactional(readOnly = true)
     public boolean existsById(ID id) {
         return repository.existsById(id);
     }
@@ -156,7 +211,7 @@ public abstract class JpaCrudService<
         if (id == null || !repository.existsById(id)) {
             throw NotFoundException.of(resourceName(), id);
         }
-        return repository.save(entity);
+        return fetch(repository.save(entity));
     }
 
     @Override

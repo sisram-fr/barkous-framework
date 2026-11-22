@@ -318,6 +318,41 @@ class CourseController extends CrudRestController<CourseEntity, Long, CourseReso
 
 Use this style only for such data. As soon as real rules appear, move to commands and queries.
 
+Each call to `CourseService` opens and closes its own transaction: `JpaCrudService` does it, no
+`@Transactional` is needed. Open-in-view is off, so the controller maps a detached `CourseEntity`
+and runs no SQL.
+
+The topics of a course are a lazy relation (`@ElementCollection(fetch = LAZY)` with
+`@BatchSize`). `CourseResource` shows them, so `CourseService` asks for them to be loaded while
+the transaction is open:
+
+```java
+@Override
+protected Set<String> fetchedRelations() {
+    return Set.of("topics");
+}
+```
+
+```mermaid
+sequenceDiagram
+    actor Client
+    participant C as CourseController
+    participant S as CourseService
+    participant DB as Database
+
+    Client->>C: GET /api/v1/courses?q=credits:gte:3
+    C->>S: search(...)
+    Note over S,DB: read-only transaction
+    S->>DB: select the courses of the page
+    S->>DB: select the topics of these courses (one query, @BatchSize)
+    Note over S,DB: transaction closed
+    S-->>C: detached courses, topics loaded
+    C-->>Client: JSON with the topics
+```
+
+`CourseApiTest` checks that the topics come back on create, read, search and replace, and that
+the open-in-view interceptor is not there.
+
 One rule exists: a course with grades must be kept. `course` cannot ask `grading` directly
 (`grading` already uses `course`), so it declares a port that the other modules implement:
 
@@ -378,6 +413,14 @@ Each mistake below was made on purpose in this example, and the build failed:
 | A handler outside `application.command` | yes | |
 | A query without the `Query` suffix | yes | |
 | `grading` uses `StudentId` and the events of `student` (allowed) | passes | passes |
+
+Unsafe settings are caught too: the application refuses to start, or a test fails.
+
+| Mistake | Result |
+|---------|--------|
+| `barkous.security.cors.allowed-origins: "*"` in `application.yaml` | `StudentApiTest` fails: `Invalid CORS setting barkous.security.cors.allowed-origins '*'` |
+| `spring.jpa.open-in-view: true` in `application.yaml` | `CourseApiTest` fails: `Expecting empty but was: ["openEntityManagerInViewInterceptor"]` |
+| `CourseService.fetchedRelations()` does not list `topics` | `CourseApiTest` fails: reading a course answers 500 (`LazyInitializationException`) |
 
 ## Run it
 

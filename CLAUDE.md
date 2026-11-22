@@ -104,11 +104,15 @@ relations.
 
 ## Continuous integration
 
-- Workflows: `build.yml` (format, tests, coverage of the new code, Semgrep, quality report),
+- Workflows: `build.yml` (format, tests, coverage of the new code, Semgrep, SonarQube on pushes to
+  `develop` only, quality report),
   `secrets.yml` (gitleaks on new commits), `ci-gate.yml`, `security.yml` (every Monday: whole
   history, full Semgrep, OWASP). Shared jobs are reusable workflows named `_*.yml`.
 - No CodeQL (no license). SARIF upload and dependency review only run when the repository is
   public.
+- The build job runs Testcontainers (MongoDB, Elasticsearch, Neo4j, Cassandra, Redis): Docker is
+  on the runner, the job has 40 minutes.
+- SonarQube never blocks: its result is a section of the quality report.
 - Semgrep blocks only new ERROR and WARNING findings. Coverage: 80% of the lines changed by a pull
   request.
 - Pin every action by commit SHA, with the version in a comment. Pin the runner (`ubuntu-24.04`).

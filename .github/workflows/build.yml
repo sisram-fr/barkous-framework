@@ -68,11 +68,12 @@ jobs:
   test:
     name: Build and tests
     runs-on: ubuntu-24.04
-    timeout-minutes: 30
+    timeout-minutes: 40
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          fetch-depth: 0 # diff-cover compares the pull request with its target branch
+          # diff-cover compares the pull request with its target branch; SonarQube reads the blame
+          fetch-depth: 0
       - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
         with:
           distribution: temurin
@@ -100,14 +101,75 @@ jobs:
             --compare-branch "$BASE_SHA" --format json:diff-cover.json \
             --fail-under "$NEW_CODE_COVERAGE" -q
 
+      # SonarQube Community analyses one branch only: develop, after each merge. Pull requests keep
+      # Semgrep. The server is behind Cloudflare Access: cloudflared opens a local tunnel with the
+      # service token. Without the secrets (a fork, Dependabot), the analysis is skipped. It does
+      # not block: the result is a section of the quality report.
+      - name: Tunnel to SonarQube (Cloudflare Access)
+        id: sonar-tunnel
+        if: github.ref == 'refs/heads/develop' && github.event_name != 'pull_request'
+        continue-on-error: true
+        env:
+          CLOUDFLARED_VERSION: 2026.10.7
+          CLOUDFLARED_SHA256: 1f99fb518b83dec2ba8d870a7cc991d82a77e6196295a3d2754ba17ab9f91872
+          SONAR_CI_HOSTNAME: ${{ vars.SONAR_CI_HOSTNAME }}
+          CF_ACCESS_CLIENT_ID: ${{ secrets.CF_ACCESS_CLIENT_ID }}
+          CF_ACCESS_CLIENT_SECRET: ${{ secrets.CF_ACCESS_CLIENT_SECRET }}
+          SONAR_TOKEN: ${{ secrets.SONAR_TOKEN }}
+        run: |
+          if [ -z "$SONAR_CI_HOSTNAME" ] || [ -z "$CF_ACCESS_CLIENT_ID" ] || [ -z "$CF_ACCESS_CLIENT_SECRET" ] || [ -z "$SONAR_TOKEN" ]; then
+            echo "::notice::SonarQube is not set up (secrets or SONAR_CI_HOSTNAME variable missing): analysis skipped."
+            echo "ready=false" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          curl -sSfL -o "$RUNNER_TEMP/cloudflared" \
+            "https://github.com/cloudflare/cloudflared/releases/download/${CLOUDFLARED_VERSION}/cloudflared-linux-amd64"
+          echo "${CLOUDFLARED_SHA256}  $RUNNER_TEMP/cloudflared" | sha256sum -c -
+          chmod +x "$RUNNER_TEMP/cloudflared"
+          nohup "$RUNNER_TEMP/cloudflared" access tcp --hostname "$SONAR_CI_HOSTNAME" --url 127.0.0.1:9000 \
+            --service-token-id "$CF_ACCESS_CLIENT_ID" --service-token-secret "$CF_ACCESS_CLIENT_SECRET" \
+            > "$RUNNER_TEMP/cloudflared.log" 2>&1 &
+          for _ in $(seq 1 30); do
+            if curl -fs http://127.0.0.1:9000/api/system/status | grep -q '"status":"UP"'; then
+              echo "ready=true" >> "$GITHUB_OUTPUT"
+              exit 0
+            fi
+            sleep 2
+          done
+          cat "$RUNNER_TEMP/cloudflared.log"
+          echo "::warning::SonarQube cannot be reached through the tunnel: analysis skipped."
+          exit 1
+
+      - name: Static analysis and quality gate (SonarQube)
+        id: sonar
+        if: steps.sonar-tunnel.outputs.ready == 'true'
+        continue-on-error: true
+        env:
+          SONAR_HOST_URL: http://127.0.0.1:9000
+          SONAR_TOKEN: ${{ secrets.SONAR_TOKEN }}
+        # The classes and the JaCoCo reports come from the Build step above
+        run: ./gradlew sonar -Dsonar.qualitygate.wait=true --no-configuration-cache
+
       - name: Sections of the quality report
         if: always()
+        env:
+          TUNNEL: ${{ steps.sonar-tunnel.outcome }}
+          READY: ${{ steps.sonar-tunnel.outputs.ready }}
+          SONAR: ${{ steps.sonar.outcome }}
         run: |
           mkdir -p "$REPORT_DIR"
           $REPORT junit '**/build/test-results/**/*.xml' > "$REPORT_DIR/20-tests.md"
           $REPORT jacoco '**/build/reports/jacoco/test/jacocoTestReport.xml' > "$REPORT_DIR/30-coverage.md"
           if [ -f diff-cover.json ]; then
             $REPORT diffcover diff-cover.json "$NEW_CODE_COVERAGE" > "$REPORT_DIR/35-new-code-coverage.md"
+          fi
+          # Only on develop, when the SonarQube steps ran
+          if [ "$TUNNEL" = failure ]; then
+            $REPORT sonarqube unreachable > "$REPORT_DIR/45-sonarqube.md"
+          elif [ "$TUNNEL" = success ] && [ "$READY" != true ]; then
+            $REPORT sonarqube not-set-up > "$REPORT_DIR/45-sonarqube.md"
+          elif [ "$READY" = true ]; then
+            $REPORT sonarqube "$SONAR" > "$REPORT_DIR/45-sonarqube.md"
           fi
 
       - name: Keep the sections

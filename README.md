@@ -476,9 +476,10 @@ flowchart LR
 | Workflow | Job | What it checks | Blocks |
 |----------|-----|----------------|--------|
 | Build | Format | `./gradlew spotlessCheck` (fix with `spotlessApply`) | yes |
-| Build | Build and tests | `./gradlew build`: tests, integration tests, architecture rules | yes |
+| Build | Build and tests | `./gradlew build`: tests, integration tests, architecture rules; the storage backends and the example run on real servers in Docker (Testcontainers) | yes |
 | Build | Coverage of the new code | pull request only: 80% of the changed lines are tested ([diff-cover](https://github.com/Bachmann1234/diff_cover)) | yes |
 | Build | Static analysis | [Semgrep](https://semgrep.dev): Java, FindSecBugs, secrets, OWASP Top 10, GitHub Actions rules | new ERROR and WARNING findings only |
+| Build | SonarQube | push to `develop` only: static analysis, coverage and quality gate on the project's SonarQube server ([see below](#sonarqube)) | no, a section of the quality report |
 | Build | New dependencies | pull request of a public repository: no dependency with a high vulnerability | yes |
 | Build | Quality report | joins every result in the run summary and in one pull request comment | no |
 | Secrets | gitleaks | the commits of each push, on every branch, and of each pull request | yes |
@@ -522,6 +523,23 @@ gh api repos/sisram-fr/barkous-framework/rulesets --method POST --input .github/
 ```
 
 Rulesets are free on public repositories (a private repository needs a paid plan).
+
+### SonarQube
+
+The SonarQube server is the Community edition: it analyses one branch only, so it runs on each push
+to `develop`, after the merge. Pull requests keep Semgrep. The server is behind Cloudflare Access:
+the job opens a local tunnel with `cloudflared access tcp` and a service token, then runs
+`./gradlew sonar` with the classes and JaCoCo reports of the build. When a secret is missing (a
+fork, Dependabot), the analysis is skipped.
+
+Set up in **Settings > Secrets and variables > Actions**:
+
+| Name | Kind | Value |
+|------|------|-------|
+| `SONAR_CI_HOSTNAME` | variable | the host name protected by the Cloudflare Access service token |
+| `CF_ACCESS_CLIENT_ID` | secret | Client ID of the Cloudflare service token |
+| `CF_ACCESS_CLIENT_SECRET` | secret | Client Secret of the Cloudflare service token |
+| `SONAR_TOKEN` | secret | a SonarQube *Project Analysis Token* for the project key set in `build.gradle.kts` |
 
 ### Reports and false positives
 

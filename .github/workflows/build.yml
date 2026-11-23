@@ -109,6 +109,7 @@ jobs:
         id: sonar-tunnel
         if: github.ref == 'refs/heads/develop' && github.event_name != 'pull_request'
         continue-on-error: true
+        timeout-minutes: 4
         env:
           CLOUDFLARED_VERSION: 2026.10.7
           CLOUDFLARED_SHA256: 1f99fb518b83dec2ba8d870a7cc991d82a77e6196295a3d2754ba17ab9f91872
@@ -129,11 +130,17 @@ jobs:
           # cloudflared wants a host name: accept a URL too (https://sonar.example.org/)
           host="${SONAR_CI_HOSTNAME#*://}"
           host="${host%%/*}"
-          nohup "$RUNNER_TEMP/cloudflared" access tcp --hostname "$host" --url 127.0.0.1:9000 \
+          # Diagnosis: the same host over HTTPS, with the service token. An answer here means the
+          # host is published as HTTP, not as TCP, and "access tcp" cannot work.
+          echo "HTTPS with the service token: $(curl -s -o /dev/null -w '%{http_code}' --max-time 10 \
+            -H "CF-Access-Client-Id: $CF_ACCESS_CLIENT_ID" -H "CF-Access-Client-Secret: $CF_ACCESS_CLIENT_SECRET" \
+            "https://$host/api/system/status")"
+          nohup "$RUNNER_TEMP/cloudflared" access tcp --loglevel debug --hostname "$host" --url 127.0.0.1:9000 \
             --service-token-id "$CF_ACCESS_CLIENT_ID" --service-token-secret "$CF_ACCESS_CLIENT_SECRET" \
             > "$RUNNER_TEMP/cloudflared.log" 2>&1 &
           for _ in $(seq 1 30); do
-            if curl -fs http://127.0.0.1:9000/api/system/status | grep -q '"status":"UP"'; then
+            # --max-time: the tunnel may accept the connection and never answer
+            if curl -fs --max-time 5 http://127.0.0.1:9000/api/system/status | grep -q '"status":"UP"'; then
               echo "ready=true" >> "$GITHUB_OUTPUT"
               exit 0
             fi
@@ -147,6 +154,7 @@ jobs:
         id: sonar
         if: steps.sonar-tunnel.outputs.ready == 'true'
         continue-on-error: true
+        timeout-minutes: 15
         env:
           SONAR_HOST_URL: http://127.0.0.1:9000
           SONAR_TOKEN: ${{ secrets.SONAR_TOKEN }}

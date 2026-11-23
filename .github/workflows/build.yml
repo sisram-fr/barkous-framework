@@ -126,7 +126,10 @@ jobs:
             "https://github.com/cloudflare/cloudflared/releases/download/${CLOUDFLARED_VERSION}/cloudflared-linux-amd64"
           echo "${CLOUDFLARED_SHA256}  $RUNNER_TEMP/cloudflared" | sha256sum -c -
           chmod +x "$RUNNER_TEMP/cloudflared"
-          nohup "$RUNNER_TEMP/cloudflared" access tcp --hostname "$SONAR_CI_HOSTNAME" --url 127.0.0.1:9000 \
+          # cloudflared wants a host name: accept a URL too (https://sonar.example.org/)
+          host="${SONAR_CI_HOSTNAME#*://}"
+          host="${host%%/*}"
+          nohup "$RUNNER_TEMP/cloudflared" access tcp --hostname "$host" --url 127.0.0.1:9000 \
             --service-token-id "$CF_ACCESS_CLIENT_ID" --service-token-secret "$CF_ACCESS_CLIENT_SECRET" \
             > "$RUNNER_TEMP/cloudflared.log" 2>&1 &
           for _ in $(seq 1 30); do

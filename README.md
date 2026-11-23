@@ -536,7 +536,7 @@ Set up in **Settings > Secrets and variables > Actions**:
 
 | Name | Kind | Value |
 |------|------|-------|
-| `SONAR_CI_HOSTNAME` | variable | the host name protected by the Cloudflare Access service token |
+| `SONAR_CI_HOSTNAME` | variable | the host name protected by the Cloudflare Access service token (a URL such as `https://sonar.example.org/` also works) |
 | `CF_ACCESS_CLIENT_ID` | secret | Client ID of the Cloudflare service token |
 | `CF_ACCESS_CLIENT_SECRET` | secret | Client Secret of the Cloudflare service token |
 | `SONAR_TOKEN` | secret | a SonarQube *Project Analysis Token* for the project key set in `build.gradle.kts` |

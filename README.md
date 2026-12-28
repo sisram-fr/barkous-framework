@@ -326,7 +326,7 @@ GitHub Actions check every pull request and every push to `develop` and `main`:
 
 ```mermaid
 flowchart LR
-    PR["Pull request<br/>to develop or main"] --> B["Build<br/>format, tests, coverage,<br/>Semgrep, new dependencies"]
+    PR["Pull request<br/>to develop or main"] --> B["Build<br/>format, tests, coverage,<br/>SonarQube, Semgrep, new dependencies"]
     PR --> S["Secrets<br/>gitleaks on the new commits"]
     B --> R["Quality report<br/>run summary + PR comment"]
     B --> G{"CI gate"}
@@ -339,6 +339,7 @@ flowchart LR
 | Build | Format | `./gradlew spotlessCheck` (fix with `spotlessApply`) | yes |
 | Build | Build and tests | `./gradlew build`: tests, integration tests, architecture rules | yes |
 | Build | Coverage of the new code | pull request only: 80% of the changed lines are tested ([diff-cover](https://github.com/Bachmann1234/diff_cover)) | yes |
+| Build | SonarQube | `./gradlew sonar` after the build: pull request analysis on a pull request, branch analysis on a push | red quality gate |
 | Build | Static analysis | [Semgrep](https://semgrep.dev): Java, FindSecBugs, secrets, OWASP Top 10, GitHub Actions rules | new ERROR and WARNING findings only |
 | Build | New dependencies | pull request of a public repository: no dependency with a high vulnerability | yes |
 | Build | Quality report | joins every result in the run summary and in one pull request comment | no |
@@ -392,6 +393,10 @@ Rulesets are free on public repositories (a private repository needs a paid plan
   reason.
 - gitleaks: local test data is allowed in `.gitleaks.toml`; an old secret, already revoked, goes in
   `.gitleaksignore` with its fingerprint; a false positive gets a `gitleaks:allow` comment.
+- SonarQube needs the `SONAR_TOKEN`, `CF_ACCESS_CLIENT_ID` and `CF_ACCESS_CLIENT_SECRET` secrets
+  and the `SONAR_CI_HOSTNAME` variable, shared by the organisation. The server is reached through a
+  Cloudflare Access tunnel ([`.github/actions/sonarqube`](.github/actions/sonarqube/action.yml)).
+  Without the token (Dependabot, fork), the analysis is skipped with a warning.
 - OWASP needs a free [NVD API key](https://nvd.nist.gov/developers/request-an-api-key) in the
   `NVD_API_KEY` secret of the repository. False positives go in
   `config/dependency-check-suppressions.xml`, with a reason.
@@ -404,6 +409,7 @@ pipx install semgrep==1.185.0
 semgrep scan --config p/default --config p/java --config p/findsecbugs --config p/secrets \
   --config p/owasp-top-ten --metrics=off
 NVD_API_KEY=... ./gradlew dependencyCheckAggregate   # report in build/reports
+SONAR_TOKEN=... ./gradlew build sonar -Dsonar.host.url=<url of SonarQube>
 ```
 
 Actions are pinned by commit SHA; Dependabot keeps them and the dependencies up to date.

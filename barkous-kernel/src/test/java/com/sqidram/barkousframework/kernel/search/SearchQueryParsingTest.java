@@ -34,4 +34,23 @@ class SearchQueryParsingTest {
         assertThatThrownBy(() -> SearchQueryParser.parse("name:resembles:ali"))
                 .isInstanceOf(InvalidSearchQueryException.class);
     }
+
+    @Test
+    void aValueMayHoldDotsAtSignsAndPercents() {
+        assertThat(SearchQueryParser.parse("email:eq:ada.lovelace+1@example.org,name:like:Ad%"))
+                .extracting(SearchCriterion::value)
+                .containsExactly("ada.lovelace+1@example.org", "Ad%");
+    }
+
+    @Test
+    void aQueryThatDoesNotFollowTheFormIsRefusedNotIgnored() {
+        for (String query :
+                new String[] {
+                    "name", "name:eq", "name:eq:", "name:eq:ali,,age:gt:3", "name:eq:a:b:c"
+                }) {
+            assertThatThrownBy(() -> SearchQueryParser.parse(query))
+                    .as(query)
+                    .isInstanceOf(InvalidSearchQueryException.class);
+        }
+    }
 }

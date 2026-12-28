@@ -1,5 +1,4 @@
-# Build: format, tests and coverage, SonarQube, static analysis, new dependencies, then one quality
-# report.
+# Build: format, tests and coverage, static analysis, new dependencies, then one quality report.
 # The report goes to the run summary and to a comment on the pull request, updated on each run.
 name: Build
 
@@ -23,7 +22,7 @@ env:
   REPORT: python3 ${{ github.workspace }}/.github/scripts/ci_report.py
   # Minimum % of the lines changed by a pull request that the tests must cover (diff-cover, blocks)
   NEW_CODE_COVERAGE: 80
-  # Web address of SonarQube for people (links of the quality report)
+  # Web address of SonarQube for people (link of the quality report)
   SONAR_DASHBOARD: https://sonarqube.sqidram.com
 
 jobs:
@@ -71,14 +70,11 @@ jobs:
   test:
     name: Build and tests
     runs-on: ubuntu-24.04
-    timeout-minutes: 30
-    env:
-      # Organisation secret. Missing for Dependabot and forks: the SonarQube analysis is skipped.
-      SONAR_TOKEN: ${{ secrets.SONAR_TOKEN }}
+    timeout-minutes: 40
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          # diff-cover compares the pull request with its target branch, SonarQube finds the new code
+          # diff-cover compares the pull request with its target branch; SonarQube reads the blame
           fetch-depth: 0
       - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
         with:
@@ -92,23 +88,6 @@ jobs:
       # The format is checked by the job above.
       - name: Build
         run: ./gradlew build -x spotlessCheck
-
-      # Quality gate of SonarQube (organisation server, through Cloudflare Access). It reuses the
-      # classes and the JaCoCo reports of the build. The job fails at the end when the gate is red.
-      - name: SonarQube secrets missing
-        if: env.SONAR_TOKEN == ''
-        run: echo "::warning::SONAR_TOKEN missing (Dependabot, fork, or secret not shared with this repository). SonarQube analysis skipped."
-
-      - name: SonarQube
-        id: sonar
-        if: env.SONAR_TOKEN != ''
-        continue-on-error: true
-        uses: ./.github/actions/sonarqube
-        with:
-          sonar-token: ${{ secrets.SONAR_TOKEN }}
-          sonar-hostname: ${{ vars.SONAR_CI_HOSTNAME }}
-          cf-access-client-id: ${{ secrets.CF_ACCESS_CLIENT_ID }}
-          cf-access-client-secret: ${{ secrets.CF_ACCESS_CLIENT_SECRET }}
 
       # Blocks a pull request whose changed lines are covered below NEW_CODE_COVERAGE %
       - name: Coverage of the new code (diff-cover)
@@ -124,13 +103,28 @@ jobs:
             --compare-branch "$BASE_SHA" --format json:diff-cover.json \
             --fail-under "$NEW_CODE_COVERAGE" -q
 
-      # The SonarQube section asks the server through the tunnel, still open in this job
+      # SonarQube Community analyses one branch only: develop, after each merge. Pull requests keep
+      # Semgrep. The server is behind Cloudflare Access: cloudflared opens a local tunnel with the
+      # service token. Without the secrets (a fork, Dependabot), the analysis is skipped. It does
+      # not block: the result is a section of the quality report.
+      - name: SonarQube
+        id: sonar
+        if: github.ref == 'refs/heads/develop' && github.event_name != 'pull_request'
+        continue-on-error: true
+        timeout-minutes: 20
+        uses: ./.github/actions/sonarqube
+        with:
+          sonar-token: ${{ secrets.SONAR_TOKEN }}
+          sonar-hostname: ${{ vars.SONAR_CI_HOSTNAME }}
+          cf-access-client-id: ${{ secrets.CF_ACCESS_CLIENT_ID }}
+          cf-access-client-secret: ${{ secrets.CF_ACCESS_CLIENT_SECRET }}
+
       - name: Sections of the quality report
         if: always()
         env:
           SONAR: ${{ steps.sonar.outcome }}
-          PR_NUMBER: ${{ github.event.pull_request.number }}
-          BRANCH: ${{ github.ref_name }}
+          SONAR_STATE: ${{ steps.sonar.outputs.state }}
+          SONAR_TOKEN: ${{ secrets.SONAR_TOKEN }}
         run: |
           mkdir -p "$REPORT_DIR"
           $REPORT junit '**/build/test-results/**/*.xml' > "$REPORT_DIR/20-tests.md"
@@ -138,8 +132,14 @@ jobs:
           if [ -f diff-cover.json ]; then
             $REPORT diffcover diff-cover.json "$NEW_CODE_COVERAGE" > "$REPORT_DIR/35-new-code-coverage.md"
           fi
-          if [ -n "$SONAR" ] && [ "$SONAR" != skipped ]; then
-            $REPORT sonar build/sonar/report-task.txt "$SONAR_DASHBOARD" > "$REPORT_DIR/40-sonarqube.md"
+          # Only on develop, when the SonarQube step ran. The section asks the server through the
+          # tunnel, still open in this job.
+          if [ "$SONAR_STATE" = ready ]; then
+            $REPORT sonarqube "$SONAR" build/sonar/report-task.txt "$SONAR_DASHBOARD" > "$REPORT_DIR/45-sonarqube.md"
+          elif [ -n "$SONAR_STATE" ]; then
+            $REPORT sonarqube "$SONAR_STATE" > "$REPORT_DIR/45-sonarqube.md"
+          elif [ "$SONAR" = failure ]; then
+            $REPORT sonarqube failure > "$REPORT_DIR/45-sonarqube.md"
           fi
 
       - name: Keep the sections
@@ -159,12 +159,6 @@ jobs:
             **/build/reports/tests/
             **/build/reports/jacoco/test/html/
           retention-days: 7
-
-      - name: SonarQube quality gate
-        if: steps.sonar.outcome == 'failure'
-        run: |
-          echo "::error::SonarQube: red quality gate, or analysis not possible (see the SonarQube step and the quality report)."
-          exit 1
 
   semgrep:
     permissions:

@@ -11,6 +11,7 @@ other.
 | `student` | core domain | DDD and CQRS: aggregate, domain service, commands, queries, events |
 | `grading` | core domain | same, plus a calculation domain service |
 | `course` | supporting context | ready-made CRUD |
+| `directory` | read model | a copy of the students in Elasticsearch, fed by events |
 | `platform` | technical | shared setup (the `Clock`), no business rule |
 
 ## The modules
@@ -34,9 +35,13 @@ flowchart LR
         GH["handlers"]
         GC["GradedCourseDeletionCheck"]
     end
+    subgraph directory["directory"]
+        DL["DirectoryListener"]
+    end
     platform["platform<br/>Clock"]
 
     SE -- "1. event" --> GL
+    SE -- "1. event" --> DL
     GH -- "uses the id" --> SA
     GH -- "2. call" --> CC
     GC -. "3. implements" .-> CD
@@ -53,7 +58,8 @@ The three ways, from the loosest to the tightest:
    `grading`: that would be a cycle. So `course` declares `CourseDeletionCheck`, and `grading`
    implements it.
 
-`grading` depends on `student` and `course`; nothing depends on `grading`.
+`grading` depends on `student` and `course`; nothing depends on `grading`. `directory` only
+listens to `student`.
 
 ## Inside a module
 
@@ -75,7 +81,7 @@ com.sqidram.example.student
     │   ├── listener  WelcomeNewStudentsListener
     │   ├── port      StudentReadModel                      port of the read side
     │   ├── request   EnrollStudentRequest, RenameStudentRequest
-    │   └── response  StudentView, EnrolledStudent
+    │   └── response  StudentView (also the search contract), EnrolledStudent
     ├── persistence
     │   ├── entity      StudentEntity                       the table
     │   ├── repository  StudentJpaRepository                Spring Data
@@ -225,6 +231,39 @@ know it:
 await().until(() -> roster.nameOf(studentId).isPresent());
 ```
 
+## Directory: a read model in a search engine
+
+`directory` keeps its own copy of the students in Elasticsearch, and answers searches from it.
+The students stay in PostgreSQL: the search engine only holds a read model.
+
+```mermaid
+sequenceDiagram
+    participant API as StudentController
+    participant DB as PostgreSQL
+    participant L as DirectoryListener
+    participant ES as Elasticsearch
+    participant D as DirectoryController
+    API->>DB: save the student and the event (one transaction)
+    DB-->>L: StudentEnrolledEvent, after the commit
+    L->>ES: put the StudentCardDocument
+    D->>ES: ?q=name:startWith:Ad (Searcher of StudentCardView)
+```
+
+- The search contract is `StudentCardView`, a `@QueryModel` record with `@Queryable` fields, as in
+  every module. `DirectoryReadModelAdapter` creates its searcher with the
+  `ElasticsearchSearchFactory`: nothing else changes for the clients.
+- The searched texts of `StudentCardDocument` are `Keyword` fields. A `Text` field stops the
+  application at startup.
+- Elasticsearch is not in the transaction of the student. The event publication registry keeps
+  each event until `DirectoryListener` has handled it: when Elasticsearch is down, nothing is lost.
+- A rename that arrives before the student is in the directory fails, and the event stays in the
+  registry to be sent again.
+
+| Endpoint | Role |
+|----------|------|
+| `GET /api/v1/directory?q=email:startWith:ada` | any valid token |
+| `GET /api/v1/directory/search-fields` | any valid token |
+
 ## Grading: a calculation domain service
 
 A teacher records grades in a `GradeSheet`: one sheet per student and term (`2026-T1`), at most 10
@@ -318,6 +357,41 @@ class CourseController extends CrudRestController<CourseEntity, Long, CourseReso
 
 Use this style only for such data. As soon as real rules appear, move to commands and queries.
 
+Each call to `CourseService` opens and closes its own transaction: `JpaCrudService` does it, no
+`@Transactional` is needed. Open-in-view is off, so the controller maps a detached `CourseEntity`
+and runs no SQL.
+
+The topics of a course are a lazy relation (`@ElementCollection(fetch = LAZY)` with
+`@BatchSize`). `CourseResource` shows them, so `CourseService` asks for them to be loaded while
+the transaction is open:
+
+```java
+@Override
+protected Set<String> fetchedRelations() {
+    return Set.of("topics");
+}
+```
+
+```mermaid
+sequenceDiagram
+    actor Client
+    participant C as CourseController
+    participant S as CourseService
+    participant DB as Database
+
+    Client->>C: GET /api/v1/courses?q=credits:gte:3
+    C->>S: search(...)
+    Note over S,DB: read-only transaction
+    S->>DB: select the courses of the page
+    S->>DB: select the topics of these courses (one query, @BatchSize)
+    Note over S,DB: transaction closed
+    S-->>C: detached courses, topics loaded
+    C-->>Client: JSON with the topics
+```
+
+`CourseApiTest` checks that the topics come back on create, read, search and replace, and that
+the open-in-view interceptor is not there.
+
 One rule exists: a course with grades must be kept. `course` cannot ask `grading` directly
 (`grading` already uses `course`), so it declares a port that the other modules implement:
 
@@ -377,11 +451,23 @@ Each mistake below was made on purpose in this example, and the build failed:
 | A domain service named `Helper`, outside `domain.service` | yes | |
 | A handler outside `application.command` | yes | |
 | A query without the `Query` suffix | yes | |
+| `@Queryable` on `StudentEntity.name` (the table, not the read model) | yes | |
+| An Elasticsearch document named `StudentCardEs` (not `...Document`) | yes | |
 | `grading` uses `StudentId` and the events of `student` (allowed) | passes | passes |
+
+Unsafe settings are caught too: the application refuses to start, or a test fails.
+
+| Mistake | Result |
+|---------|--------|
+| `barkous.security.cors.allowed-origins: "*"` in `application.yaml` | `StudentApiTest` fails: `Invalid CORS setting barkous.security.cors.allowed-origins '*'` |
+| `spring.jpa.open-in-view: true` in `application.yaml` | `CourseApiTest` fails: `Expecting empty but was: ["openEntityManagerInViewInterceptor"]` |
+| `CourseService.fetchedRelations()` does not list `topics` | `CourseApiTest` fails: reading a course answers 500 (`LazyInitializationException`) |
+| `@Queryable(path = "fullName")` on `StudentView.name`, a path the table does not have | `StudentApiTest` fails at startup: `StudentView.name: the path fullName does not exist on StudentEntity` |
+| `StudentCardDocument.name` as a `Text` field, searched by `StudentCardView.name` | `DirectoryApiTest` fails at startup: `StudentCardView.name: StudentCardDocument.name must be a Keyword field to be searched` |
 
 ## Run it
 
-`compose.yaml` starts PostgreSQL and Keycloak: realm `barkous`, users `alice` (`STUDENT_ADMIN`
+`compose.yaml` starts PostgreSQL, Elasticsearch and Keycloak: realm `barkous`, users `alice` (`STUDENT_ADMIN`
 and `TEACHER`) and `bob` (`STUDENT_READER`), password = user name. These are local test data only.
 With the `local` profile, Spring Boot starts them for you (Docker needed):
 
@@ -414,6 +500,10 @@ curl -H "$AUTH" $API/students/$STUDENT/terms/2026-T1/report-card | jq .studentNa
 
 # The course has grades: deleting it is refused
 curl -X DELETE -H "$AUTH" $API/courses/$COURSE | jq
+
+# The directory, searched in Elasticsearch
+curl -H "$AUTH" "$API/directory?q=email:startWith:ada" | jq
 ```
 
-The tests run on H2, without Docker: `./gradlew :example:student:test`.
+The tests run on H2, with Elasticsearch in Docker (Testcontainers, started once for all the API
+tests): `./gradlew :example:student:test`. Docker must run.

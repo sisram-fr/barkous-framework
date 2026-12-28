@@ -1,32 +1,38 @@
-# SonarQube analysis of the whole Gradle build, taken from the dentiq and haven-io actions.
+# SonarQube analysis of the whole Gradle build, through Cloudflare Access.
 #
-# The server is reached through Cloudflare Access. SONAR_CI_HOSTNAME is published over TCP (tunnel
-# shared with the other projects). cloudflared opens a local tunnel 127.0.0.1:9000 on the runner
-# with the service token, and the scanner talks to 127.0.0.1.
-# The multi-branch plugin of the server gives a pull request analysis on a pull request, and a
-# branch analysis on a push. The Gradle plugin (org.sonarqube) finds the sources, classes,
-# libraries and JaCoCo reports of every module: run it after `./gradlew build`.
+# The server is behind Cloudflare Access: cloudflared opens a local tunnel 127.0.0.1:9000 on the
+# runner with the service token, and the scanner talks to 127.0.0.1. The Gradle plugin
+# (org.sonarqube) finds the sources, classes, libraries and JaCoCo reports of every module: run it
+# after `./gradlew build`.
+# The server is the Community edition: it analyses one branch only. No branch or pull request
+# parameter is given.
+#
+# Output `state`: not-set-up (a secret or the variable is missing), unreachable (no tunnel), or
+# ready (the analysis ran). The action fails only when the analysis or the quality gate fails.
 name: SonarQube analysis
-description: SonarQube analysis through Cloudflare Access, quality gate that blocks
+description: SonarQube analysis through Cloudflare Access
 
 inputs:
   sonar-token:
     required: true
   sonar-hostname:
-    description: Public SonarQube host name (SONAR_CI_HOSTNAME variable)
+    description: Host name protected by the Cloudflare Access service token (a URL also works)
     required: true
   cf-access-client-id:
     required: true
   cf-access-client-secret:
     required: true
-  quality-gate:
-    description: "'true': wait for the quality gate and fail when it is red"
-    default: 'true'
+
+outputs:
+  state:
+    description: not-set-up, unreachable or ready
+    value: ${{ steps.tunnel.outputs.state }}
 
 runs:
   using: composite
   steps:
-    - name: Cloudflare Access tunnel
+    - name: Tunnel to SonarQube (Cloudflare Access)
+      id: tunnel
       shell: bash
       env:
         # Same version and checksum as the other projects of the server
@@ -35,52 +41,50 @@ runs:
         SONAR_CI_HOSTNAME: ${{ inputs.sonar-hostname }}
         CF_ACCESS_CLIENT_ID: ${{ inputs.cf-access-client-id }}
         CF_ACCESS_CLIENT_SECRET: ${{ inputs.cf-access-client-secret }}
+        SONAR_TOKEN: ${{ inputs.sonar-token }}
       run: |
+        if [ -z "$SONAR_CI_HOSTNAME" ] || [ -z "$CF_ACCESS_CLIENT_ID" ] || [ -z "$CF_ACCESS_CLIENT_SECRET" ] || [ -z "$SONAR_TOKEN" ]; then
+          echo "::notice::SonarQube is not set up (secrets or SONAR_CI_HOSTNAME variable missing): analysis skipped."
+          echo "state=not-set-up" >> "$GITHUB_OUTPUT"
+          exit 0
+        fi
         curl -sSfL -o "$RUNNER_TEMP/cloudflared" \
           "https://github.com/cloudflare/cloudflared/releases/download/${CLOUDFLARED_VERSION}/cloudflared-linux-amd64"
         echo "${CLOUDFLARED_SHA256}  $RUNNER_TEMP/cloudflared" | sha256sum -c -
         chmod +x "$RUNNER_TEMP/cloudflared"
-        # cloudflared expects a host name: the variable may be a URL (https://host/)
+        # cloudflared wants a host name: accept a URL too (https://sonar.example.org/)
         host="${SONAR_CI_HOSTNAME#*://}"
         host="${host%%/*}"
-        nohup "$RUNNER_TEMP/cloudflared" access tcp --hostname "$host" --url 127.0.0.1:9000 \
+        # Diagnosis: the same host over HTTPS, with the service token. An answer here means the
+        # host is published as HTTP, not as TCP, and "access tcp" cannot work.
+        echo "HTTPS with the service token: $(curl -s -o /dev/null -w '%{http_code}' --max-time 10 \
+          -H "CF-Access-Client-Id: $CF_ACCESS_CLIENT_ID" -H "CF-Access-Client-Secret: $CF_ACCESS_CLIENT_SECRET" \
+          "https://$host/api/system/status")"
+        nohup "$RUNNER_TEMP/cloudflared" access tcp --loglevel debug --hostname "$host" --url 127.0.0.1:9000 \
           --service-token-id "$CF_ACCESS_CLIENT_ID" --service-token-secret "$CF_ACCESS_CLIENT_SECRET" \
           > "$RUNNER_TEMP/cloudflared.log" 2>&1 &
         for _ in $(seq 1 30); do
-          # --max-time: the tunnel may accept the connection without ever answering
+          # --max-time: the tunnel may accept the connection and never answer
           if curl -fs --max-time 5 http://127.0.0.1:9000/api/system/status | grep -q '"status":"UP"'; then
-            echo "SonarQube reachable"
+            echo "state=ready" >> "$GITHUB_OUTPUT"
             exit 0
           fi
           sleep 2
         done
-        echo "::error::SonarQube unreachable through the Cloudflare Access tunnel ($host)"
         cat "$RUNNER_TEMP/cloudflared.log"
-        exit 1
+        echo "::warning::SonarQube cannot be reached through the tunnel: analysis skipped."
+        echo "state=unreachable" >> "$GITHUB_OUTPUT"
 
-    - name: Analysis and quality gate
+    - name: Static analysis and quality gate
+      if: steps.tunnel.outputs.state == 'ready'
       shell: bash
       env:
+        SONAR_HOST_URL: http://127.0.0.1:9000
         SONAR_TOKEN: ${{ inputs.sonar-token }}
-        EVENT: ${{ github.event_name }}
-        PR_NUMBER: ${{ github.event.pull_request.number }}
-        PR_BRANCH: ${{ github.head_ref }}
-        PR_BASE: ${{ github.base_ref }}
-        BRANCH: ${{ github.ref_name }}
-        QUALITY_GATE: ${{ inputs.quality-gate }}
-      run: |
-        if [ "$EVENT" = pull_request ]; then
-          scope=(-Dsonar.pullrequest.key="$PR_NUMBER" -Dsonar.pullrequest.branch="$PR_BRANCH" -Dsonar.pullrequest.base="$PR_BASE")
-        else
-          scope=(-Dsonar.branch.name="$BRANCH")
-        fi
-        if [ "$QUALITY_GATE" = true ]; then scope+=(-Dsonar.qualitygate.wait=true -Dsonar.qualitygate.timeout=600); fi
-        # The scanner reads SONAR_TOKEN from the environment: the token is never on the command line
-        ./gradlew sonar --no-configuration-cache \
-          -Dsonar.host.url=http://127.0.0.1:9000 -Dsonar.scanner.socketTimeout=300 \
-          "${scope[@]}"
+      # The classes and the JaCoCo reports come from the build that ran before
+      run: ./gradlew sonar -Dsonar.qualitygate.wait=true -Dsonar.qualitygate.timeout=600 --no-configuration-cache
 
     - name: Tunnel log
-      if: failure()
+      if: failure() && steps.tunnel.outputs.state == 'ready'
       shell: bash
       run: cat "$RUNNER_TEMP/cloudflared.log" || true

@@ -9,7 +9,10 @@ updated on each run.
   ci_report.py jacoco <jacocoTestReport.xml>...    Coverage, all modules together
   ci_report.py diffcover <diff-cover.json> <min>   Coverage of the lines changed by the pull request
   ci_report.py semgrep <semgrep.json>              Static analysis
-  ci_report.py sonar <report-task.txt> [<url>]     SonarQube: quality gate and main measures
+  ci_report.py sonarqube <state> [<report-task.txt> <url>]
+                                                   SonarQube quality gate (develop only); with the
+                                                   report of the analysis: failed conditions,
+                                                   main measures and a link to the dashboard
   ci_report.py merge <folder> <title>              Full report and pull request comment
 
 Standard library only. A missing or broken report gives an "unavailable" section, not a failure:
@@ -193,22 +196,36 @@ SONAR_MEASURES = [
     ("Security hotspots", "security_hotspots", ""),
     ("Coverage", "coverage", "%"),
     ("Duplications", "duplicated_lines_density", "%"),
+    ("Lines of code", "ncloc", ""),
 ]
 
 
-def sonar(task_file, dashboard=""):
-    """Quality gate and main measures, read on the server after the analysis.
+def sonarqube(state, task_file=None, dashboard=""):
+    """state: the outcome of the analysis step (success, failure), unreachable or not-set-up.
 
-    Needs SONAR_TOKEN, and PR_NUMBER (pull request) or BRANCH. On a pull request, the measures are
-    the ones of the new code.
+    With the report-task.txt of the analysis, the section also reads the server (SONAR_TOKEN,
+    through the tunnel): failed conditions of the quality gate, main measures, dashboard link.
     """
-    title = "SonarQube"
+    title = "SonarQube (develop only)"
+    states = {
+        "success": "✅ {}: the quality gate passed",
+        "failure": "🔴 {}: the quality gate failed, or the analysis broke (see the log of the job)",
+        "unreachable": "⚪ {}: the server could not be reached, no analysis",
+        "not-set-up": "⚪ {}: secrets or the SONAR_CI_HOSTNAME variable are missing, no analysis",
+    }
+    out = "## " + states.get(state, "⚪ {}: no result (" + escape(state) + ")").format(title) + "\n"
+    if task_file:
+        out += sonarqube_details(task_file, dashboard)
+    return out
+
+
+def sonarqube_details(task_file, dashboard):
     try:
         with open(task_file, encoding="utf-8") as file:
             task = dict(line.split("=", 1) for line in file.read().splitlines() if "=" in line)
         key = task["projectKey"]
     except (OSError, KeyError) as error:
-        return unavailable(title, f"no analysis ({error})")
+        return f"> Details unavailable: no report of the analysis ({escape(error)})\n"
     token = base64.b64encode(f"{os.environ.get('SONAR_TOKEN', '')}:".encode()).decode()
 
     def call(path, **params):
@@ -218,35 +235,26 @@ def sonar(task_file, dashboard=""):
         with urllib.request.urlopen(request, timeout=30) as response:  # nosemgrep
             return json.loads(response.read())
 
-    pull_request = os.environ.get("PR_NUMBER")
-    scope = {"pullRequest": pull_request} if pull_request else {"branch": os.environ.get("BRANCH", "")}
+    out = ""
     try:
         # The server processes the report after the scanner ends: wait at most 5 minutes
-        for _ in range(60):
-            if call("ce/task", id=task["ceTaskId"])["task"]["status"] in ("SUCCESS", "FAILED", "CANCELED"):
-                break
-            time.sleep(5)
-        status = call("qualitygates/project_status", projectKey=key, **scope)["projectStatus"]
-        prefix = "new_" if pull_request else ""
-        metrics = ",".join(prefix + metric for _, metric, _ in SONAR_MEASURES) + ",ncloc"
-        found = call("measures/component", component=key, metricKeys=metrics, **scope)["component"]["measures"]
+        if "ceTaskId" in task:
+            for _ in range(60):
+                if call("ce/task", id=task["ceTaskId"])["task"]["status"] in ("SUCCESS", "FAILED", "CANCELED"):
+                    break
+                time.sleep(5)
+        # Community edition: one branch only, so no branch parameter
+        status = call("qualitygates/project_status", projectKey=key)["projectStatus"]
+        metrics = ",".join(metric for _, metric, _ in SONAR_MEASURES)
+        found = call("measures/component", component=key, metricKeys=metrics)["component"]["measures"]
     except Exception as error:  # noqa: BLE001
-        return unavailable(title, error)
+        return f"> Details unavailable: {escape(error)}\n"
 
-    def value(metric):
-        measure = next((m for m in found if m["metric"] == metric), {})
-        return measure.get("value") or (measure.get("period") or {}).get("value") or "-"
-
-    gate = status.get("status")
-    icon, word = {"OK": ("✅", "passed"), "ERROR": ("🔴", "failed")}.get(gate, ("⚪", str(gate)))
-    where = f"pull request #{pull_request}, new code" if pull_request else f"branch `{scope['branch']}`"
-    out = f"## {icon} {title}: quality gate {word} ({where})\n"
-    header = [label for label, _, _ in SONAR_MEASURES]
-    row = [f"{value(prefix + metric)}{unit if value(prefix + metric) != '-' else ''}" for _, metric, unit in SONAR_MEASURES]
-    if not pull_request:
-        header.append("Lines of code")
-        row.append(value("ncloc"))
-    out += table(header, [row])
+    values = {m["metric"]: m.get("value") for m in found}
+    out += table(
+        [label for label, _, _ in SONAR_MEASURES],
+        [[f"{values[m]}{unit}" if values.get(m) else "-" for _, m, unit in SONAR_MEASURES]],
+    )
     failed = [c for c in status.get("conditions", []) if c.get("status") == "ERROR"]
     if failed:
         out += "\n### 🔴 Failed conditions\n" + table(
@@ -254,7 +262,7 @@ def sonar(task_file, dashboard=""):
             [(f"`{c['metricKey']}`", c.get("actualValue", "-"), f"{c['comparator']} {c['errorThreshold']}") for c in failed],
         )
     if dashboard:
-        link = f"{dashboard.rstrip('/')}/dashboard?{urllib.parse.urlencode({'id': key, **scope})}"
+        link = f"{dashboard.rstrip('/')}/dashboard?{urllib.parse.urlencode({'id': key})}"
         out += f"\n[Open the SonarQube dashboard]({link})\n"
     return out
 
@@ -320,7 +328,7 @@ COMMANDS = {
     "jacoco": jacoco,
     "diffcover": diffcover,
     "semgrep": semgrep,
-    "sonar": sonar,
+    "sonarqube": sonarqube,
     "merge": merge,
 }
 

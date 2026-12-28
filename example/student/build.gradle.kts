@@ -10,6 +10,10 @@ dependencies {
     // One declaration per Barkous feature
     implementation(project(":barkous-spring-boot-starter")) { capabilities { requireFeature("web") } }
     implementation(project(":barkous-spring-boot-starter")) { capabilities { requireFeature("data") } }
+    // The directory module: a read model kept in Elasticsearch
+    implementation(project(":barkous-spring-boot-starter")) {
+        capabilities { requireFeature("elasticsearch") }
+    }
     implementation(project(":barkous-spring-boot-starter")) {
         capabilities { requireFeature("security") }
     }
@@ -29,5 +33,9 @@ dependencies {
     testImplementation(libs.spring.modulith.docs)
     testImplementation(libs.spring.boot.starter.webmvc.test)
     testImplementation(libs.spring.security.test)
+    // Elasticsearch runs in Docker during the tests
+    testImplementation(libs.spring.boot.testcontainers)
+    testImplementation(libs.testcontainers.junit.jupiter)
+    testImplementation(libs.testcontainers.elasticsearch)
     testRuntimeOnly(libs.h2)
 }

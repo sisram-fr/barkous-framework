@@ -529,8 +529,13 @@ Rulesets are free on public repositories (a private repository needs a paid plan
 The SonarQube server is the Community edition: it analyses one branch only, so it runs on each push
 to `develop`, after the merge. Pull requests keep Semgrep. The server is behind Cloudflare Access:
 the job opens a local tunnel with `cloudflared access tcp` and a service token, then runs
-`./gradlew sonar` with the classes and JaCoCo reports of the build. When a secret is missing (a
+`./gradlew sonar` with the classes and JaCoCo reports of the build. Both steps live in the action
+[`.github/actions/sonarqube`](.github/actions/sonarqube/action.yml). When a secret is missing (a
 fork, Dependabot), the analysis is skipped.
+
+The SonarQube section of the quality report gives the result of the quality gate, the failed
+conditions, the main measures (issues, security hotspots, coverage, duplications, lines of code)
+and a link to the dashboard. It never blocks.
 
 Set up in **Settings > Secrets and variables > Actions**:
 

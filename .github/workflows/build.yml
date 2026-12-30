@@ -22,6 +22,8 @@ env:
   REPORT: python3 ${{ github.workspace }}/.github/scripts/ci_report.py
   # Minimum % of the lines changed by a pull request that the tests must cover (diff-cover, blocks)
   NEW_CODE_COVERAGE: 80
+  # Web address of SonarQube for people (link of the quality report)
+  SONAR_DASHBOARD: https://sonarqube.sqidram.com
 
 jobs:
   format:
@@ -105,68 +107,24 @@ jobs:
       # Semgrep. The server is behind Cloudflare Access: cloudflared opens a local tunnel with the
       # service token. Without the secrets (a fork, Dependabot), the analysis is skipped. It does
       # not block: the result is a section of the quality report.
-      - name: Tunnel to SonarQube (Cloudflare Access)
-        id: sonar-tunnel
+      - name: SonarQube
+        id: sonar
         if: github.ref == 'refs/heads/develop' && github.event_name != 'pull_request'
         continue-on-error: true
-        timeout-minutes: 4
-        env:
-          CLOUDFLARED_VERSION: 2026.10.7
-          CLOUDFLARED_SHA256: 1f99fb518b83dec2ba8d870a7cc991d82a77e6196295a3d2754ba17ab9f91872
-          SONAR_CI_HOSTNAME: ${{ vars.SONAR_CI_HOSTNAME }}
-          CF_ACCESS_CLIENT_ID: ${{ secrets.CF_ACCESS_CLIENT_ID }}
-          CF_ACCESS_CLIENT_SECRET: ${{ secrets.CF_ACCESS_CLIENT_SECRET }}
-          SONAR_TOKEN: ${{ secrets.SONAR_TOKEN }}
-        run: |
-          if [ -z "$SONAR_CI_HOSTNAME" ] || [ -z "$CF_ACCESS_CLIENT_ID" ] || [ -z "$CF_ACCESS_CLIENT_SECRET" ] || [ -z "$SONAR_TOKEN" ]; then
-            echo "::notice::SonarQube is not set up (secrets or SONAR_CI_HOSTNAME variable missing): analysis skipped."
-            echo "ready=false" >> "$GITHUB_OUTPUT"
-            exit 0
-          fi
-          curl -sSfL -o "$RUNNER_TEMP/cloudflared" \
-            "https://github.com/cloudflare/cloudflared/releases/download/${CLOUDFLARED_VERSION}/cloudflared-linux-amd64"
-          echo "${CLOUDFLARED_SHA256}  $RUNNER_TEMP/cloudflared" | sha256sum -c -
-          chmod +x "$RUNNER_TEMP/cloudflared"
-          # cloudflared wants a host name: accept a URL too (https://sonar.example.org/)
-          host="${SONAR_CI_HOSTNAME#*://}"
-          host="${host%%/*}"
-          # Diagnosis: the same host over HTTPS, with the service token. An answer here means the
-          # host is published as HTTP, not as TCP, and "access tcp" cannot work.
-          echo "HTTPS with the service token: $(curl -s -o /dev/null -w '%{http_code}' --max-time 10 \
-            -H "CF-Access-Client-Id: $CF_ACCESS_CLIENT_ID" -H "CF-Access-Client-Secret: $CF_ACCESS_CLIENT_SECRET" \
-            "https://$host/api/system/status")"
-          nohup "$RUNNER_TEMP/cloudflared" access tcp --loglevel debug --hostname "$host" --url 127.0.0.1:9000 \
-            --service-token-id "$CF_ACCESS_CLIENT_ID" --service-token-secret "$CF_ACCESS_CLIENT_SECRET" \
-            > "$RUNNER_TEMP/cloudflared.log" 2>&1 &
-          for _ in $(seq 1 30); do
-            # --max-time: the tunnel may accept the connection and never answer
-            if curl -fs --max-time 5 http://127.0.0.1:9000/api/system/status | grep -q '"status":"UP"'; then
-              echo "ready=true" >> "$GITHUB_OUTPUT"
-              exit 0
-            fi
-            sleep 2
-          done
-          cat "$RUNNER_TEMP/cloudflared.log"
-          echo "::warning::SonarQube cannot be reached through the tunnel: analysis skipped."
-          exit 1
-
-      - name: Static analysis and quality gate (SonarQube)
-        id: sonar
-        if: steps.sonar-tunnel.outputs.ready == 'true'
-        continue-on-error: true
-        timeout-minutes: 15
-        env:
-          SONAR_HOST_URL: http://127.0.0.1:9000
-          SONAR_TOKEN: ${{ secrets.SONAR_TOKEN }}
-        # The classes and the JaCoCo reports come from the Build step above
-        run: ./gradlew sonar -Dsonar.qualitygate.wait=true --no-configuration-cache
+        timeout-minutes: 20
+        uses: ./.github/actions/sonarqube
+        with:
+          sonar-token: ${{ secrets.SONAR_TOKEN }}
+          sonar-hostname: ${{ vars.SONAR_CI_HOSTNAME }}
+          cf-access-client-id: ${{ secrets.CF_ACCESS_CLIENT_ID }}
+          cf-access-client-secret: ${{ secrets.CF_ACCESS_CLIENT_SECRET }}
 
       - name: Sections of the quality report
         if: always()
         env:
-          TUNNEL: ${{ steps.sonar-tunnel.outcome }}
-          READY: ${{ steps.sonar-tunnel.outputs.ready }}
           SONAR: ${{ steps.sonar.outcome }}
+          SONAR_STATE: ${{ steps.sonar.outputs.state }}
+          SONAR_TOKEN: ${{ secrets.SONAR_TOKEN }}
         run: |
           mkdir -p "$REPORT_DIR"
           $REPORT junit '**/build/test-results/**/*.xml' > "$REPORT_DIR/20-tests.md"
@@ -174,13 +132,14 @@ jobs:
           if [ -f diff-cover.json ]; then
             $REPORT diffcover diff-cover.json "$NEW_CODE_COVERAGE" > "$REPORT_DIR/35-new-code-coverage.md"
           fi
-          # Only on develop, when the SonarQube steps ran
-          if [ "$TUNNEL" = failure ]; then
-            $REPORT sonarqube unreachable > "$REPORT_DIR/45-sonarqube.md"
-          elif [ "$TUNNEL" = success ] && [ "$READY" != true ]; then
-            $REPORT sonarqube not-set-up > "$REPORT_DIR/45-sonarqube.md"
-          elif [ "$READY" = true ]; then
-            $REPORT sonarqube "$SONAR" > "$REPORT_DIR/45-sonarqube.md"
+          # Only on develop, when the SonarQube step ran. The section asks the server through the
+          # tunnel, still open in this job.
+          if [ "$SONAR_STATE" = ready ]; then
+            $REPORT sonarqube "$SONAR" build/sonar/report-task.txt "$SONAR_DASHBOARD" > "$REPORT_DIR/45-sonarqube.md"
+          elif [ -n "$SONAR_STATE" ]; then
+            $REPORT sonarqube "$SONAR_STATE" > "$REPORT_DIR/45-sonarqube.md"
+          elif [ "$SONAR" = failure ]; then
+            $REPORT sonarqube failure > "$REPORT_DIR/45-sonarqube.md"
           fi
 
       - name: Keep the sections

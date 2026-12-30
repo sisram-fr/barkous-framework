@@ -584,8 +584,8 @@ Project: [github.com/sisram-fr/barkous-framework](https://github.com/sisram-fr/b
 
 <p align="right">(<a href="#readme-top">back to top</a>)</p>
 
-[sonarqube-shield]: https://sonarqube.sqidram.com/api/project_badges/quality_gate?project=fr.sisram.barkousframework%3Abarkousframework-parent&token=REMOVED_BADGE_TOKEN
-[sonarqube-url]: https://sonarqube.sqidram.com/dashboard?id=fr.sisram.barkousframework%3Abarkousframework-parent
+[sonarqube-shield]: https://sonarqube.sqidram.com/api/project_badges/quality_gate?project=com.sqidram.barkousframework%3Abarkous-framework&token=REMOVED_BADGE_TOKEN
+[sonarqube-url]: https://sonarqube.sqidram.com/dashboard?id=com.sqidram.barkousframework%3Abarkous-framework
 [jenkins-shield]: https://jenkins.sqidram.com/buildStatus/icon?job=barkous-framework%2Fmain
 [jenkins-url]: https://jenkins.sqidram.com/job/barkous-framework/
 [linkedin-shield]: https://img.shields.io/badge/-LinkedIn-black.svg?style=for-the-badge&logo=linkedin&colorB=555

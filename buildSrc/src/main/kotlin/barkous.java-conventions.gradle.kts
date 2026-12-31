@@ -92,10 +92,23 @@ tasks.jacocoTestReport {
     }
 }
 
+// Every Java file starts with this licence line: spotlessApply writes it, spotlessCheck refuses a
+// file without it.
+val licenceHeader =
+    "// Copyright (c) 2025-2026 sqidram. Licensed under the Apache License, Version 2.0 (see LICENSE).\n"
+
 spotless {
     java {
         target("src/**/*.java")
         googleJavaFormat(version("google-java-format")).aosp().reflowLongStrings()
+        licenseHeader(licenceHeader)
+    }
+    // The licence step of the Java format skips package-info.java. This format adds the line to
+    // these files too. Spotless replaces what is above the delimiter, so the delimiter stops at
+    // "/**": the javadoc of the package is kept.
+    format("packageInfo") {
+        target("src/**/package-info.java")
+        licenseHeader(licenceHeader, "(/\\*\\*|@|package )")
     }
 }
 

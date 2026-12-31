@@ -23,7 +23,7 @@ jobs:
       security-events: write # Security tab, code scanning
       actions: read # read by upload-sarif
     env:
-      SEMGREP_VERSION: 1.185.0
+      SEMGREP_VERSION: 1.190.0
       SEMGREP_RULES: >-
         --config p/default --config p/java --config p/findsecbugs --config p/secrets
         --config p/owasp-top-ten --config p/github-actions --config p/docker-compose
@@ -80,7 +80,7 @@ jobs:
       - name: Publish in the Security tab
         if: always() && github.event.repository.visibility == 'public' && hashFiles('semgrep.sarif') != ''
         continue-on-error: true
-        uses: github/codeql-action/upload-sarif@1bd86f2fdb4b86187fa4059f16f31a3202acc9ea # v4.39.4
+        uses: github/codeql-action/upload-sarif@536ab0cf61cdc964bbc218ac93b5274e7c297b2c # v4.39.7
         with:
           sarif_file: semgrep.sarif
           category: semgrep

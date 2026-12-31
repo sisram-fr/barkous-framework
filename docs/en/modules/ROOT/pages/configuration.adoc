@@ -1,0 +1,173 @@
+= Configuration properties
+:description: Every barkous.* setting, with its default value.
+
+Every setting of Barkous starts with `barkous.`.
+The defaults are safe: you only set what your application needs.
+Your IDE completes them, because the starter ships the Spring Boot configuration metadata.
+
+[#security]
+== `barkous.security`
+
+[cols="3,2,4"]
+|===
+|Property |Default |Role
+
+|`barkous.security.enabled`
+|`true`
+|whether requests need a valid access token. `false` is only accepted with an allowed profile.
+
+|`barkous.security.disable-allowed-profiles`
+|`local`, `dev`, `test`
+|the profiles in which `enabled=false` is accepted
+
+|`barkous.security.public-paths`
+|`/actuator/health`, `/actuator/health/**`, `/error`
+|Ant-style paths reachable without a token
+
+|`barkous.security.identity-provider.type`
+|`generic`
+|preset of claims: `keycloak`, `entra-id` or `generic`
+
+|`barkous.security.identity-provider.principal-claims`
+|the preset's
+|claims holding the user name, by order of priority
+
+|`barkous.security.identity-provider.roles-claims`
+|the preset's
+|claims holding the roles, as dotted paths (`realm_access.roles`)
+
+|`barkous.security.identity-provider.client-id`
+|none
+|the OAuth2 client id of this API. With Keycloak, its client roles are added to the realm roles.
+
+|`barkous.security.identity-provider.authority-prefix`
+|`ROLE_`
+|prefix added to the roles read from the token
+
+|`barkous.security.user-directory.cache-ttl`
+|`5m`
+|how long a profile of your `UserDirectory` is kept. `0` turns the cache off.
+
+|`barkous.security.user-directory.cache-max-size`
+|`10000`
+|the maximum number of cached profiles
+
+|`barkous.security.dev-user.username`
+|`dev-user`
+|the user of every request when security is off
+
+|`barkous.security.dev-user.authorities`
+|none
+|the authorities of this user (`ROLE_TEACHER`...)
+|===
+
+=== `barkous.security.cors`
+
+[cols="3,2,4"]
+|===
+|Property |Default |Role
+
+|`allowed-origins`
+|none
+|exact origins, written `scheme://host[:port]`
+
+|`allowed-origin-patterns`
+|none
+|sub-domains of one domain, written `scheme://*.domain.tld[:port]`. A pattern that matches every site is refused.
+
+|`allow-any-origin`
+|`false`
+|lets every web site call the API (`Access-Control-Allow-Origin: *`). Refused with `allow-credentials` and with a list of origins.
+
+|`allowed-methods`
+|`GET`, `POST`, `PUT`, `PATCH`, `DELETE`, `OPTIONS`
+|the methods allowed across origins
+
+|`allowed-headers`
+|`Authorization`, `Content-Type`
+|the request headers allowed across origins
+
+|`exposed-headers`
+|none
+|the answer headers a browser may read
+
+|`allow-credentials`
+|`false`
+|whether the browser sends cookies across origins
+
+|`max-age`
+|`1h`
+|how long a browser keeps the answer of a preflight request
+|===
+
+[#search]
+== `barkous.search`
+
+[cols="3,2,4"]
+|===
+|Property |Default |Role
+
+|`barkous.search.max-criteria`
+|`10`
+|the maximum number of criteria in one search query
+
+|`barkous.search.max-value-length`
+|`100`
+|the maximum length of a searched value
+
+|`barkous.search.max-page-size`
+|`100`
+|the maximum page size; a larger page is reduced to it
+|===
+
+== `barkous.rest-client`
+
+[cols="3,2,4"]
+|===
+|Property |Default |Role
+
+|`barkous.rest-client.oauth2.client-registration-id`
+|none
+|the `spring.security.oauth2.client.registration.<id>` used to get an application token (`client_credentials`) when no user token is available. Empty turns machine-to-machine calls off.
+|===
+
+== `barkous.batch`
+
+[cols="3,2,4"]
+|===
+|Property |Default |Role
+
+|`barkous.batch.force`
+|`false`
+|stop the running executions of a job before starting it again. The command line sets it with `--force=true`.
+|===
+
+== `barkous.domain-services`
+
+[cols="3,2,4"]
+|===
+|Property |Default |Role
+
+|`barkous.domain-services.enabled`
+|`true`
+|declare the jMolecules `@Service` classes of the application packages as beans
+|===
+
+== Spring settings that Barkous changes or needs
+
+[cols="3,4"]
+|===
+|Property |Why
+
+|`spring.jpa.open-in-view`
+|Barkous sets it to `false` by default. See xref:transactions.adoc[Transactions and sessions].
+
+|`spring.modulith.detection-strategy`
+|set it to `com.sqidram.barkousframework.archunit.BarkousModuleDetectionStrategy` for the module checks
+
+|`spring.modulith.events.republish-outstanding-events-on-restart`
+|`true` to send again the events not handled before a stop
+
+|`spring.security.oauth2.resourceserver.jwt.issuer-uri`, `audiences`
+|the identity provider that signs the tokens, and the audience of this API
+|===

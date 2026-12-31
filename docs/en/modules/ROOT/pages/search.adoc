@@ -1,0 +1,194 @@
+= Safe search
+:description: Let clients filter, sort and autocomplete on a read model, without risk, on any storage.
+
+Clients often need to filter and sort lists: "the students whose name starts with Al, sorted by date".
+Barkous gives every API the same query language, and makes it safe: search is *closed by default*, checked, typed and limited.
+
+== The query language
+
+----
+GET /api/v1/students?q=name:startWith:Al,credits:gte:5:or&sort=name,desc
+----
+
+A query is a list of criteria separated by commas.
+Each criterion is `field:operator:value[:logic]`.
+
+[cols="1,3"]
+|===
+|Part |Values
+
+|operator
+|`eq`, `like`, `contains`, `startWith`, `endWith`, `gt`, `gte`, `lt`, `lte`
+
+|logic
+|`and` (default), `andNot`, `or`, `orNot`: how the criterion joins the ones before it
+|===
+
+* A value holds any character except `,` and `:` (`email:eq:ada@example.org`).
+* A query that does not follow the form gets a 400. It is never read as "no filter".
+* An empty query, or no `q`, means "everything".
+
+=== Operators by type
+
+[cols="2,3"]
+|===
+|Type |Operators
+
+|`String`
+|`eq`, `like`, `contains`, `startWith`, `endWith`
+
+|numbers, `LocalDate`
+|`eq`, `gt`, `gte`, `lt`, `lte`
+
+|`Boolean`, enums, `UUID`
+|`eq`
+|===
+
+=== Text operators
+
+Text operators behave the same on every storage:
+
+* `eq` is exact;
+* `contains`, `startWith` and `endWith` ignore case, and take `%` and `_` as plain text;
+* `like` keeps case and its `%` and `_` wildcards.
+
+A condition on a missing value is false, even when negated.
+
+== The search contract: `@Queryable`
+
+Only `@Queryable` fields can be searched and sorted.
+Anything else gets a 400.
+
+[source,java]
+----
+@QueryModel
+public record StudentView(
+        UUID id,
+        @Queryable String name,
+        @Queryable(operators = {ComparisonOperator.EQUALS, ComparisonOperator.STARTS_WITH}, sortable = false)
+                String email,
+        LocalDate enrolledOn) {}
+----
+
+[cols="1,3"]
+|===
+|Attribute |Role
+
+|`operators`
+|limits the operators of the field. Empty means every operator of its type.
+
+|`sortable`
+|`false` forbids sorting on the field.
+
+|`path`
+|where the value is stored, when the name differs: `@Queryable(path = "teacher.name") String teacherName`.
+|===
+
+=== Why on the read model
+
+The search contract belongs to the read model that clients see, not to the storage:
+
+* renaming a column must not change the API;
+* the same contract must work on any storage;
+* the read model is what clients know.
+
+So `@Queryable` goes on the `@QueryModel` record.
+A ready-made CRUD entity (`PersistentEntity`) is its own read model, so it may carry `@Queryable` too.
+The rule `queryableFieldsDescribeAReadModel()` refuses it anywhere else.
+
+== How it works
+
+[source,mermaid]
+.From the query string to the storage
+----
+flowchart LR
+    Q["?q=name:startWith:Al"] --> S["SearchSchema of StudentView<br/>kernel: whitelist, types, limits"]
+    S --> SQ["SearchQuery<br/>checked and typed"]
+    SQ --> B{"SearchBackend"}
+    B --> J["JPA<br/>Specification"]
+    B --> MO["MongoDB<br/>Criteria"]
+    B --> ES["Elasticsearch<br/>Query DSL"]
+    B --> N["Neo4j<br/>Cypher"]
+    B --> C["Cassandra<br/>CQL, no ALLOW FILTERING"]
+    B --> R["Redis<br/>secondary indexes"]
+    B --> M["InMemory<br/>tests, reference"]
+----
+
+. The kernel reads, checks and converts the query with the `SearchSchema` of the read model: only `@Queryable` fields, only their operators, values of the right type, within the limits.
+. The result is a typed `SearchQuery`.
+. A `SearchBackend` only translates it for one storage.
+  It builds the query with the API of its storage (JPA Criteria, MongoDB and Cassandra criteria, Query DSL, Cypher parameters): a value is never joined into a query string.
+
+== The `Searcher`
+
+A `Searcher` joins a schema and a backend.
+Create it once, at startup, from the factory of your storage:
+
+[source,java]
+----
+// JPA: the repository is given too
+Searcher<StudentEntity> search = searches.searcher(StudentView.class, repository, StudentEntity.class);
+
+// MongoDB, Elasticsearch, Neo4j, Cassandra, Redis
+Searcher<StudentCardDocument> cards = searches.searcher(StudentCardView.class, StudentCardDocument.class);
+----
+
+IMPORTANT: The `Searcher` checks the schema against the storage when it is created.
+A `@Queryable` field that the storage cannot answer stops the application at startup: unknown path, other type, operator the storage cannot run.
+It never fails at the first client request.
+
+[cols="2,3"]
+|===
+|Method |Answer
+
+|`search(filter, pageQuery)`
+|a page with a total (`PagedResult`)
+
+|`scroll(filter, cursorQuery)`
+|the next results and a cursor, without a total (`CursorPage`). Works with every storage.
+
+|`list(filter)`
+|every match, within the limits
+
+|`distinctValues(attribute, prefix, pageQuery)`
+|the distinct values of a text field that start with a prefix: autocomplete
+
+|`attributes()`
+|the searchable fields, for a `search-fields` endpoint
+|===
+
+== Limits
+
+[cols="2,1,3"]
+|===
+|Property |Default |Role
+
+|`barkous.search.max-criteria`
+|`10`
+|criteria in one query
+
+|`barkous.search.max-value-length`
+|`100`
+|length of a searched value
+
+|`barkous.search.max-page-size`
+|`100`
+|page size; a larger size is reduced to it
+|===
+
+== Test without a database
+
+In plain Java tests, `InMemorySearchBackend` runs the same queries on a list.
+It is the reference behaviour of the language.
+
+[source,java]
+----
+Searcher<StudentView> search = new Searcher<>(
+        SearchSchema.of(StudentView.class), new InMemorySearchBackend<>(StudentView.class, () -> students), SearchLimits::defaults);
+
+assertThat(search.list("name:startWith:Al")).extracting(StudentView::name).containsExactly("Alan", "Alice");
+----
+
+== Next
+
+Each storage can run a different part of the language: see xref:search-backends.adoc[Search backends].

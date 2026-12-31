@@ -1,0 +1,324 @@
+= The school example
+:description: A complete Barkous application: students, courses, grades, report cards and a search directory.
+
+The `example/student` application is a school.
+It enrolls students, keeps the catalog of courses, records grades and computes the report card of a term.
+It is the reference application: it follows every rule of Barkous, and the build checks it.
+
+Its code is in {repo-tree}/example[the example folder] on GitHub.
+
+== The modules
+
+[cols="1,1,3"]
+|===
+|Module |Kind |Style
+
+|`student`
+|core domain
+|DDD and CQRS: aggregate, domain service, commands, queries, events
+
+|`grading`
+|core domain
+|the same, plus a calculation domain service
+
+|`course`
+|supporting context
+|xref:crud.adoc[ready-made CRUD]
+
+|`directory`
+|read model
+|a copy of the students in Elasticsearch, fed by events
+
+|`platform`
+|technical
+|shared setup (the `Clock`), no business rule
+|===
+
+[source,mermaid]
+.The modules and their links
+----
+flowchart LR
+    subgraph student["student"]
+        SE["domain.event<br/>StudentEnrolledEvent<br/>StudentRenamedEvent"]
+        SA["domain.aggregate<br/>StudentId"]
+    end
+    subgraph course["course"]
+        CC["CourseCatalog"]
+        CD["CourseDeletionCheck"]
+    end
+    subgraph grading["grading"]
+        GL["StudentRosterListener"]
+        GH["handlers"]
+        GC["GradedCourseDeletionCheck"]
+    end
+    subgraph directory["directory"]
+        DL["DirectoryListener"]
+    end
+    platform["platform<br/>Clock"]
+
+    SE -- "1. event" --> GL
+    SE -- "1. event" --> DL
+    GH -- "uses the id" --> SA
+    GH -- "2. call" --> CC
+    GC -. "3. implements" .-> CD
+----
+
+The example uses the three ways of xref:communication.adoc[How modules talk]:
+
+. *Event*: `student` publishes `StudentEnrolledEvent` and `StudentRenamedEvent`. It does not know that `grading` listens. `grading` keeps its own list of students from these events, so it never calls `student`.
+. *Call*: `grading` needs the credits of the courses right now. It calls `CourseCatalog`, the public API of `course`.
+. *Reversed port*: `course` must not delete a course that has grades, but it cannot call `grading`: that would be a cycle. So `course` declares `CourseDeletionCheck`, and `grading` implements it.
+
+`grading` depends on `student` and `course`; nothing depends on `grading`.
+`directory` only listens to `student`.
+
+== Students: aggregate, domain service, events
+
+`Student` checks its own rules (a name of 1 to 100 characters) and records an event for each change.
+The rule "one email, one student" is about *all* the students, so it cannot live in one `Student`: it is the `StudentEnrollmentService` domain service.
+
+[source,java]
+----
+@org.jmolecules.ddd.annotation.Service
+public class StudentEnrollmentService {
+    public Student enroll(String name, Email email, String enrolledBy) throws DomainException {
+        if (students.existsByEmail(email)) {
+            throw new DomainException("A student is already enrolled with this email", AlertLevel.ERROR);
+        }
+        return Student.enroll(name, email, enrolledBy, clock);
+    }
+}
+----
+
+The handler only coordinates.
+It gets the user from the `CurrentUser` port, calls the domain, saves the student and publishes its events.
+The other modules react *after the commit*, in another thread.
+
+[source,mermaid]
+.Enrolling a student
+----
+sequenceDiagram
+    actor Admin
+    participant C as StudentController
+    participant H as EnrollStudentHandler
+    participant S as StudentEnrollmentService
+    participant R as StudentRepository
+    participant DB as Database
+    participant L as StudentRosterListener (grading)
+
+    Admin->>C: POST /api/v1/students
+    C->>H: EnrollStudentCommand, through the CommandBus
+    H->>S: enroll(name, email, current user)
+    S->>R: existsByEmail(email)
+    S-->>H: new Student + StudentEnrolledEvent
+    H->>R: save(student)
+    H->>DB: publish: the event is stored with the student
+    Note over H,DB: one transaction, then commit
+    C-->>Admin: 201 Created
+    DB-)L: after the commit, in another thread
+    L->>DB: add the student to the roster, mark the event as done
+----
+
+== Grading: a calculation domain service
+
+A teacher records grades in a `GradeSheet`: one sheet per student and term (`2026-T1`), at most 10 grades per course.
+The report card needs the grade sheet *and* the credits of the courses, which belong to another module.
+The calculation fits in neither, so it is the `ReportCardCalculationService` domain service.
+It has no dependency and is tested in plain Java.
+
+[source,mermaid]
+.The grading model
+----
+classDiagram
+    direction LR
+    class GradeSheet {
+        <<aggregate root>>
+        GradeSheetId id
+        StudentId student
+        Term term
+        record(CourseId, Grade, Clock)
+        gradesByCourse()
+    }
+    class RecordedGrade {
+        <<value object>>
+        CourseId course
+        Grade grade
+    }
+    class Grade {
+        <<value object>>
+        BigDecimal value  0 to 20
+    }
+    class ReportCardCalculationService {
+        <<domain service>>
+        calculate(GradeSheet, CourseWeight list) ReportCard
+    }
+    class ReportCard {
+        <<value object>>
+        Line list
+        BigDecimal average
+        Mention mention
+        int earnedCredits
+    }
+    GradeSheet "1" *-- "many" RecordedGrade
+    RecordedGrade --> Grade
+    ReportCardCalculationService ..> GradeSheet : reads
+    ReportCardCalculationService ..> ReportCard : creates
+----
+
+The rules of the report card:
+
+* average of a course: the average of its grades;
+* average of the term: the course averages weighted by their credits, rounded half up to two decimals at the end only;
+* mention: `FAILED` below 10, `PASSED` from 10, `FAIRLY_GOOD` from 12, `GOOD` from 14, `VERY_GOOD` from 16;
+* credits earned: the credits of the courses with an average of 10 or more.
+
+[source,mermaid]
+.Reading a report card
+----
+sequenceDiagram
+    actor Reader
+    participant H as GetReportCardHandler
+    participant SR as StudentRoster (grading)
+    participant R as GradeSheetRepository
+    participant CC as CourseCatalog (course)
+    participant S as ReportCardCalculationService
+
+    Reader->>H: GetReportCardQuery(student, 2026-T1)
+    H->>SR: nameOf(studentId)
+    H->>R: find(studentId, term)
+    H->>CC: findAll(graded course ids)
+    H->>S: calculate(sheet, course weights)
+    S-->>H: ReportCard
+    H-->>Reader: ReportCardView (with names and codes)
+----
+
+== Courses: ready-made CRUD and a reversed port
+
+A course is reference data with almost no rules.
+It uses the ready-made CRUD: `CourseService` extends `JpaCrudService`, `CourseController` extends `CrudRestController`.
+Its lazy topics are loaded by `fetchedRelations()`.
+See xref:crud.adoc[Ready-made CRUD].
+
+One rule exists: a course with grades must be kept.
+`course` declares the `CourseDeletionCheck` port; `grading` implements it with `GradedCourseDeletionCheck`.
+
+[source,mermaid]
+.Deleting a course that has grades
+----
+sequenceDiagram
+    actor Admin
+    participant C as CourseController
+    participant S as CourseService (course)
+    participant G as GradedCourseDeletionCheck (grading)
+
+    Admin->>C: DELETE /api/v1/courses/1
+    C->>S: deleteIfUnused(1)
+    S->>G: reasonToKeep(1)
+    G-->>S: "Students have grades in this course"
+    S-->>C: DomainException
+    C-->>Admin: 400 with the reason
+----
+
+== Directory: a read model in a search engine
+
+`directory` keeps its own copy of the students in Elasticsearch and answers searches from it.
+The students stay in PostgreSQL: the search engine only holds a read model.
+
+[source,mermaid]
+.Feeding the directory
+----
+sequenceDiagram
+    participant API as StudentController
+    participant DB as PostgreSQL
+    participant L as DirectoryListener
+    participant ES as Elasticsearch
+    participant D as DirectoryController
+    API->>DB: save the student and the event (one transaction)
+    DB-->>L: StudentEnrolledEvent, after the commit
+    L->>ES: put the StudentCardDocument
+    D->>ES: ?q=name:startWith:Ad (Searcher of StudentCardView)
+----
+
+* The search contract is `StudentCardView`, a `@QueryModel` record with `@Queryable` fields.
+* The searched texts of `StudentCardDocument` are `Keyword` fields. A `Text` field stops the application at startup.
+* Elasticsearch is not in the transaction of the student. The event publication registry keeps each event until `DirectoryListener` has handled it: when Elasticsearch is down, nothing is lost.
+
+== The endpoints
+
+[cols="2,1"]
+|===
+|Endpoint |Role
+
+|`POST /api/v1/students`
+|`STUDENT_ADMIN`
+
+|`PUT /api/v1/students/\{id}/name`
+|`STUDENT_ADMIN`
+
+|`GET /api/v1/students?q=...`, `GET /api/v1/students/\{id}`, `GET /api/v1/students/search-fields`
+|any valid token
+
+|`POST /api/v1/students/\{id}/terms/2026-T1/grades`
+|`TEACHER`
+
+|`GET /api/v1/students/\{id}/terms/2026-T1/report-card`
+|any valid token
+
+|`POST`, `PUT`, `DELETE /api/v1/courses...`
+|`STUDENT_ADMIN`
+
+|`GET /api/v1/courses?q=...`, `GET /api/v1/courses/\{id}`
+|any valid token
+
+|`GET /api/v1/directory?q=...`, `GET /api/v1/directory/search-fields`
+|any valid token
+|===
+
+== Run it
+
+`compose.yaml` starts PostgreSQL, Elasticsearch and Keycloak.
+The Keycloak realm `barkous` has two users: `alice` (`STUDENT_ADMIN` and `TEACHER`) and `bob` (`STUDENT_READER`); the password is the user name.
+These are local test data only.
+
+With the `local` profile, Spring Boot starts the containers for you (Docker needed):
+
+[source,shell]
+----
+./gradlew :example:student:bootRun --args='--spring.profiles.active=local'
+
+TOKEN=$(curl -s -d grant_type=password -d client_id=barkous-cli -d username=alice -d password=alice \
+  http://localhost:8180/realms/barkous/protocol/openid-connect/token | jq -r .access_token)
+
+API=http://localhost:8080/api/v1
+AUTH="Authorization: Bearer $TOKEN"
+JSON="Content-Type: application/json"
+
+# A course (6 credits) and a student
+COURSE=$(curl -s -H "$AUTH" -H "$JSON" -d '{"code":"MATH-101","title":"Mathematics","credits":6}' \
+  $API/courses | jq -r .id)
+STUDENT=$(curl -s -H "$AUTH" -H "$JSON" -d '{"name":"Ada Lovelace","email":"ada@example.org"}' \
+  $API/students | jq -r .id)
+
+# Two grades, then the report card of the term
+for GRADE in 12 16; do
+  curl -H "$AUTH" -H "$JSON" -d "{\"courseId\":$COURSE,\"grade\":$GRADE}" \
+    $API/students/$STUDENT/terms/2026-T1/grades
+done
+curl -H "$AUTH" $API/students/$STUDENT/terms/2026-T1/report-card | jq
+
+# A new name reaches the report card through an event
+curl -X PUT -H "$AUTH" -H "$JSON" -d '{"name":"Ada King"}' $API/students/$STUDENT/name
+curl -H "$AUTH" $API/students/$STUDENT/terms/2026-T1/report-card | jq .studentName
+
+# The course has grades: deleting it is refused
+curl -X DELETE -H "$AUTH" $API/courses/$COURSE | jq
+
+# The directory, searched in Elasticsearch
+curl -H "$AUTH" "$API/directory?q=email:startWith:ada" | jq
+----
+
+The tests run on H2, with Elasticsearch in Docker (Testcontainers): `./gradlew :example:student:test`.
+
+== The mistakes the build catches
+
+Each mistake of xref:architecture-checks.adoc#proven-by-fault-injection[this table] was made on purpose in the example, and the build failed.

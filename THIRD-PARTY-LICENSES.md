@@ -16,8 +16,11 @@ taken from the resolved Gradle classpaths; the links are given for reference.
 | File | License | Copyright / source |
 |---|---|---|
 | `gradlew`, `gradlew.bat`, `gradle/wrapper/gradle-wrapper.jar` | Apache-2.0 | © 2015 the original authors, Gradle, https://gradle.org |
+| `docs/supplemental-ui/js/vendor/mermaid.min.js` (Mermaid 13.0.0, unchanged; it holds the notices of the code it bundles) | MIT | © 2014-2026 Knut Sveidqvist, https://github.com/mermaid-js/mermaid |
+| `docs/supplemental-ui/font/plus-jakarta-sans-*.woff2` (Plus Jakarta Sans, Latin, weights 500 to 800) | SIL Open Font License 1.1 | © 2020 The Plus Jakarta Sans Project Authors, https://github.com/tokotype/PlusJakartaSans |
 
-Every other file of this repository was written for Barkous.
+Every other file of this repository was written for Barkous. The theme of the documentation
+(`docs/supplemental-ui/`) comes from the sqidram brand, shared with other sqidram projects.
 
 ## Libraries used by the framework modules
 
@@ -141,6 +144,17 @@ Build tools: Gradle (Apache-2.0), Spotless (Apache-2.0), google-java-format (Apa
 JaCoCo (EPL-2.0), SonarScanner for Gradle (LGPL-3.0), OWASP Dependency-Check (Apache-2.0).
 CI tools: gitleaks (MIT), Semgrep (LGPL-2.1), diff-cover (Apache-2.0), cloudflared (Apache-2.0).
 They are not part of Barkous.
+
+## Documentation site (`docs/`, not in the jars)
+
+The site is built with Node.js packages, downloaded by `npm ci` from `docs/package-lock.json`.
+They are not part of Barkous and are not in the repository.
+
+| Component | Version | License | Source |
+|---|---|---|---|
+| Antora (`@antora/cli`, `@antora/site-generator`) | 3.2.3 | MPL-2.0 | https://antora.org |
+| Antora Lunr extension (search) | 1.0.0-alpha.13 | MPL-2.0 (includes Lunr.js, MIT) | https://gitlab.com/antora/antora-lunr-extension |
+| Antora default UI (downloaded while the site is built) | stable | MPL-2.0 | https://gitlab.com/antora/antora-ui-default |
 
 ## Example application (`example/student`)
 

@@ -1,0 +1,34 @@
+* xref:index.adoc[Home]
+* Getting started
+** xref:getting-started.adoc[Install Barkous]
+** xref:first-module.adoc[Build your first module]
+** xref:example.adoc[The school example]
+* Architecture
+** xref:concepts.adoc[Explicit Architecture]
+** xref:modules.adoc[Business modules]
+** xref:communication.adoc[How modules talk]
+** xref:naming.adoc[Naming and placement]
+** xref:architecture-checks.adoc[Architecture checks]
+* Building blocks
+** xref:domain.adoc[The domain]
+** xref:cqrs.adoc[Commands and queries]
+** xref:events.adoc[Domain events]
+** xref:crud.adoc[Ready-made CRUD]
+* Features
+** xref:rest-api.adoc[REST APIs: paging and errors]
+** xref:search.adoc[Safe search]
+** xref:search-backends.adoc[Search backends]
+** xref:transactions.adoc[Transactions and sessions]
+** xref:security.adoc[Security]
+** xref:rest-clients.adoc[REST clients]
+** xref:batch.adoc[Batches]
+* Reference
+** xref:features.adoc[Features and auto-configurations]
+** xref:configuration.adoc[Configuration properties]
+** xref:faq.adoc[Frequently asked questions]
+* The project
+** xref:build.adoc[Build from source]
+** xref:ci.adoc[Continuous integration]
+** xref:contributing.adoc[Contributing]
+** xref:documentation.adoc[This documentation]
+** xref:license.adoc[License]

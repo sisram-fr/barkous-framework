@@ -1,0 +1,87 @@
+= Les clients REST
+:description: Des clients OpenFeign qui relaient le jeton de l'utilisateur, obtiennent un jeton d'application dans les batchs, et décodent les erreurs.
+
+La fonctionnalité `restClient` rend les appels vers d'autres services simples et sûrs.
+Chaque appel OpenFeign porte un jeton d'accès, et un appel en échec devient une exception claire.
+
+== Déclarer un client
+
+[source,java]
+----
+@FeignClient(name = "billing", url = "${billing.url}", configuration = BarkousFeignConfiguration.class)
+interface BillingClient {
+    @GetMapping("/api/v1/invoices/{id}")
+    InvoiceResource invoice(@PathVariable UUID id);
+}
+----
+
+Le client est un adaptateur secondaire : enveloppez-le dans une classe adaptateur qui implémente un port de votre application.
+Gardez Feign à cet endroit avec `BarkousArchitectureRules.libraryOnlyIn("feign..", "..internal.client..")`.
+
+== Le relais du jeton
+
+`BearerTokenRelayInterceptor` ajoute un en-tête `Authorization: Bearer` à chaque appel Feign :
+
+. le jeton de l'utilisateur courant, pendant le traitement d'une requête signée avec un JWT ;
+. sinon, un jeton de l'application elle-même, quand un `MachineTokenProvider` est disponible.
+
+Un en-tête déjà posé est gardé.
+
+[source,mermaid]
+.Quel jeton est envoyé
+----
+flowchart TD
+    S["Appel Feign"] --> H{"Authorization<br/>déjà posé ?"}
+    H -->|oui| K["le garder"]
+    H -->|non| U{"requête courante<br/>avec un JWT utilisateur ?"}
+    U -->|oui| R["relayer le jeton de l'utilisateur"]
+    U -->|non| M{"MachineTokenProvider ?"}
+    M -->|oui| A["jeton d'application<br/>(client_credentials)"]
+    M -->|non| N["pas de jeton"]
+----
+
+== Les jetons d'application (machine à machine)
+
+Hors d'une requête utilisateur (un batch, une tâche planifiée), il n'y a pas de jeton utilisateur.
+Ajoutez la fonctionnalité `oauth2Client` et enregistrez un client `client_credentials` :
+
+[source,yaml]
+----
+spring.security.oauth2.client:
+  registration:
+    billing:
+      provider: keycloak
+      client-id: school-batch
+      client-secret: ${BILLING_CLIENT_SECRET}
+      authorization-grant-type: client_credentials
+  provider:
+    keycloak:
+      issuer-uri: https://idp.example.com/realms/my-realm
+
+barkous.rest-client.oauth2.client-registration-id: billing
+----
+
+Barkous obtient et renouvelle alors le jeton de l'application, hors de toute requête HTTP.
+Sans `client-registration-id`, les appels machine à machine sont désactivés.
+
+== Les erreurs
+
+Avec `configuration = BarkousFeignConfiguration.class`, une réponse d'erreur devient une `BarkousRestClientException`.
+C'est une `InfrastructureException` qui porte le statut HTTP (`getCode()`) :
+
+[cols="1,2"]
+|===
+|Réponse |Exception
+
+|400
+|`Bad Request`, code 400
+
+|404
+|`Not Found`, code 404
+
+|toute autre erreur
+|`Internal Error`, code 500
+|===
+
+Si l'exception arrive jusqu'à un contrôleur, le client de votre API reçoit un `ErrorPayload` avec une 500, et les détails restent dans les logs.
+Attrapez-la dans l'adaptateur quand l'appel peut échouer pour une raison métier, et transformez-la en `DomainException` ou en `NotFoundException`.

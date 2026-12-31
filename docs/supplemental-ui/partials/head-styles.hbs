@@ -1,0 +1,15 @@
+    <script>
+      // Light or dark theme, set before the page is drawn (no white flash): the visitor's
+      // choice if saved, else the system setting.
+      (function () {
+        var theme;
+        try { theme = localStorage.getItem('theme'); } catch (e) {}
+        if (theme !== 'light' && theme !== 'dark') {
+          theme = window.matchMedia && window.matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light';
+        }
+        document.documentElement.setAttribute('data-theme', theme);
+      })();
+    </script>
+    <link rel="stylesheet" href="{{uiRootPath}}/css/site.css">
+    <link rel="stylesheet" href="{{uiRootPath}}/css/sqidram.css">
+    <link rel="icon" type="image/png" href="{{uiRootPath}}/img/barkous-logo.png">

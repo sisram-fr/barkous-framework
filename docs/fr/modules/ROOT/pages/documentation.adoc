@@ -1,0 +1,72 @@
+= Cette documentation
+:description: Comment ce site est organisé, construit et publié.
+
+Ce site est écrit en AsciiDoc et construit avec https://antora.org[Antora], l'outil utilisé par les projets Spring.
+Sa source est le dossier `docs/` du dépôt.
+Il est publié sur GitHub Pages depuis la branche `develop`.
+
+== Organisation
+
+[cols="1,3"]
+|===
+|Chemin |Contenu
+
+|`docs/antora-playbook.yml`
+|la recette du site : page de départ, attributs partagés (`+{project-name}+`, versions, liens)
+
+|`docs/en/`
+|la version anglaise, celle par défaut
+
+|`docs/fr/`
+|la version française
+
+|`docs/<langue>/antora.yml`
+|la description d'une langue. La « version » Antora sert de sélecteur de langue ; `fr` est marquée `prerelease` pour que l'anglais reste la version principale.
+
+|`docs/<langue>/modules/ROOT/nav.adoc`
+|le menu de gauche
+
+|`docs/<langue>/modules/ROOT/pages/`
+|une page `.adoc` par sujet
+
+|`docs/<langue>/modules/ROOT/images/`
+|les images
+
+|`docs/supplemental-ui/`
+|le thème : en-tête, pied de page, style sqidram, modes clair et sombre, diagrammes Mermaid
+|===
+
+IMPORTANT: Une page a *le même nom de fichier* dans les deux langues.
+C'est ce qui permet au sélecteur de langue d'ouvrir la même page dans l'autre langue.
+Quand vous ajoutez ou changez une page, faites-le dans `en/` *et* dans `fr/`.
+
+== Construire le site
+
+Prérequis : Node.js 20 ou plus récent, et un clone Git du dépôt (Antora lit les fichiers par Git).
+
+[source,shell]
+----
+cd docs
+npm ci
+npm run build
+----
+
+Le site est écrit dans `docs/build/site/` : ouvrez `docs/build/site/index.html`.
+Le build doit se terminer sans aucun avertissement : sinon la CI échoue.
+
+NOTE: Antora lit le contenu tel qu'il est dans le dossier de travail, changements non commités compris.
+
+== Écrire une page
+
+* Commencez par `= Titre` et une `:description:`.
+* Écrivez avec des mots simples : des phrases courtes, une idée par phrase.
+* Les diagrammes sont en Mermaid, dans un bloc `[source,mermaid]` avec un titre (`.Titre`) : les lecteurs peuvent cliquer pour agrandir.
+* Liez les pages avec `+xref:page.adoc[texte]+`, et une section avec `+xref:page.adoc#id[texte]+`.
+  Les identifiants de section s'écrivent en minuscules avec des tirets. Une section liée depuis une autre page reçoit un identifiant explicite (`[#errors]`), le même dans les deux langues.
+* Utilisez les attributs du playbook (`+{barkous-version}+`, `+{repo-url}+`) au lieu d'écrire les versions et les liens à la main.
+
+== Publier
+
+Le workflow `.github/workflows/docs.yml` construit le site à chaque pull request qui change `docs/`, et le publie à chaque push sur `develop`.
+
+La publication demande un dépôt public, et GitHub Pages activé une fois : *Settings > Pages > Source: GitHub Actions*.

@@ -1,0 +1,229 @@
+= The domain
+:description: Aggregates, typed ids, value objects, domain events, domain services, repository ports and business errors, in plain Java.
+
+The domain holds the business rules.
+It is plain Java: only Java, the Barkous kernel (`barkous-kernel`) and the jMolecules annotations.
+No Spring, no JPA, no JSON: the rule `domainIsPlainJava()` checks it.
+So the domain is tested in plain Java, without Spring, in milliseconds.
+
+[source,mermaid]
+.The building blocks of a domain
+----
+classDiagram
+    direction LR
+    class Student {
+        <<aggregate root>>
+        StudentId id
+        String name
+        Email email
+        enroll(...)$ Student
+        rename(String, Clock)
+    }
+    class StudentId {
+        <<typed id>>
+        UUID value
+    }
+    class Email {
+        <<value object>>
+        String value
+        of(String)$ Email
+    }
+    class StudentEnrolledEvent {
+        <<domain event>>
+    }
+    class StudentEnrollmentService {
+        <<domain service>>
+        enroll(...) Student
+    }
+    class StudentRepository {
+        <<repository port>>
+        save(Student)
+        existsByEmail(Email)
+    }
+    Student --> StudentId
+    Student --> Email
+    Student ..> StudentEnrolledEvent : records
+    StudentEnrollmentService ..> StudentRepository : uses
+    StudentEnrollmentService ..> Student : creates
+----
+
+== Aggregate root
+
+Extend `BaseAggregateRoot`.
+The aggregate changes its state through methods named after the business, checks its rules, and records an event for each change with `registerEvent`.
+
+[source,java]
+----
+public class Student extends BaseAggregateRoot<Student, StudentId> {
+
+    public static Student enroll(String name, Email email, String enrolledBy, Clock clock)
+            throws DomainException {
+        Student student = new Student(StudentId.generate(), checkName(name), email, LocalDate.now(clock));
+        student.registerEvent(new StudentEnrolledEvent(
+                student.id, student.name, email.value(), enrolledBy, clock.instant()));
+        return student;
+    }
+
+    /** Rebuilds a stored student. Used by the persistence adapter only: no rule, no event. */
+    public static Student restore(StudentId id, String name, Email email, LocalDate enrolledOn) {
+        return new Student(id, name, email, enrolledOn);
+    }
+
+    public void rename(String newName, Clock clock) throws DomainException {
+        this.name = checkName(newName);
+        registerEvent(new StudentRenamedEvent(id, name, clock.instant()));
+    }
+}
+----
+
+* `pullDomainEvents()` returns the recorded events and forgets them, so each event is published only once.
+* The handler publishes them after saving: `events.publishEventsOf(student)`.
+* Use two factories: one that checks the rules and records an event (`enroll`), one that only rebuilds a stored aggregate (`restore`).
+* The domain gets the time from a `Clock` and the user as a plain `String`: it does not know how users are authenticated.
+
+== Typed identifier
+
+A typed id wraps a raw value, so the id of one aggregate cannot be mixed up with another one.
+
+[source,java]
+----
+public record StudentId(UUID value) implements TypedId<UUID> {
+    public static StudentId generate() {
+        return new StudentId(UUID.randomUUID());
+    }
+}
+----
+
+Other modules keep this id, never the aggregate: `domain.aggregate` is public for this reason.
+
+== Value object
+
+A value object has no identity.
+It is checked when created and never changes.
+Mark it with the jMolecules `@ValueObject`.
+
+[source,java]
+----
+@ValueObject
+public final class Email {
+    private final String value;
+
+    public static Email of(String text) throws DomainException {
+        String value = text.trim().toLowerCase(Locale.ROOT);
+        if (!FORMAT.matcher(value).matches()) {
+            throw new DomainException("This is not a valid email address: " + text, AlertLevel.ERROR);
+        }
+        return new Email(value);
+    }
+    // value(), equals, hashCode
+}
+----
+
+A record is often enough for a value object.
+
+== Domain event
+
+A domain event is a fact, named in the past tense, as a record that implements the jMolecules `DomainEvent`.
+
+[source,java]
+----
+public record StudentEnrolledEvent(
+        StudentId studentId, String name, String email, String enrolledBy, Instant occurredOn)
+        implements DomainEvent {}
+----
+
+It lives in `domain.event` of the module that publishes it, and only has final fields.
+See xref:events.adoc[Domain events] for publishing and listening.
+
+== Domain service
+
+A rule that does not fit in one aggregate goes in a domain service.
+"One email, one student" is about all the students, so it is a domain service:
+
+[source,java]
+----
+@org.jmolecules.ddd.annotation.Service
+public class StudentEnrollmentService {
+    private final StudentRepository students;
+    private final Clock clock;
+
+    public StudentEnrollmentService(StudentRepository students, Clock clock) {
+        this.students = students;
+        this.clock = clock;
+    }
+
+    public Student enroll(String name, Email email, String enrolledBy) throws DomainException {
+        if (students.existsByEmail(email)) {
+            throw new DomainException("A student is already enrolled with this email", AlertLevel.ERROR);
+        }
+        return Student.enroll(name, email, enrolledBy, clock);
+    }
+}
+----
+
+Barkous declares every jMolecules `@Service` of your application packages as a Spring bean, so the domain never imports Spring.
+Turn it off with `barkous.domain-services.enabled=false`.
+
+A calculation that needs data from several modules is a domain service too: `ReportCardCalculationService` in the example has no dependency at all.
+
+== Repository port
+
+The domain declares what it needs to store and find aggregates.
+An adapter of the infrastructure implements it.
+
+[source,java]
+----
+@Repository   // org.jmolecules.ddd.annotation.Repository
+public interface StudentRepository {
+    void save(Student student);
+
+    Optional<Student> findById(StudentId id);
+
+    boolean existsByEmail(Email email);
+}
+----
+
+== Business errors
+
+[cols="1,1,3"]
+|===
+|Exception |HTTP answer |When
+
+|`DomainException`
+|400
+|a business rule refuses the operation. It is checked: the compiler makes you handle it.
+
+|`NotFoundException`
+|404
+|the object does not exist: `NotFoundException.of("Student", id)`.
+
+|`InfrastructureException`
+|500 or 503
+|a technical problem (database, remote service, file). Unchecked; details stay in the logs.
+|===
+
+Each exception carries a list of `ErrorMessage` (message, field, value, and an `AlertLevel`: `INFO`, `WARN`, `ERROR` or `CRITICAL`).
+The web feature turns it into an `ErrorPayload`; see xref:rest-api.adoc#errors[Errors].
+
+[source,java]
+----
+throw new DomainException(List.of(
+        new ErrorMessage("The name is required", "name", "", AlertLevel.ERROR),
+        new ErrorMessage("The email is already used", "email", email, AlertLevel.ERROR)));
+----
+
+== Test the domain
+
+[source,java]
+----
+class StudentTest {
+    private final Clock clock = Clock.fixed(Instant.parse("2026-09-01T08:00:00Z"), ZoneOffset.UTC);
+
+    @Test
+    void enrollingRecordsAStudentEnrolledEvent() throws DomainException {
+        Student student = Student.enroll("Ada", Email.of("ada@example.org"), "alice", clock);
+
+        assertThat(student.pullDomainEvents()).singleElement().isInstanceOf(StudentEnrolledEvent.class);
+    }
+}
+----

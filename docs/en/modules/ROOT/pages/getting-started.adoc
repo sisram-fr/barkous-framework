@@ -1,0 +1,193 @@
+= Install Barkous
+:description: Add Barkous to a Spring Boot application, choose the features and check the architecture.
+
+This page adds Barkous to a Spring Boot application.
+At the end, your application has the command and query buses, the features you chose, and two tests that check the architecture.
+
+== Requirements
+
+* Java {java-version}. With Gradle, a toolchain downloads it when needed.
+* Spring Boot {spring-boot-version}.
+* Docker, if you want to run the example or the tests of the storage backends.
+
+== Get the libraries
+
+Barkous is not on Maven Central yet.
+Build it once and install it in your local Maven repository:
+
+[source,shell]
+----
+git clone https://github.com/sisram-fr/barkous-framework.git
+cd barkous-framework
+./gradlew publishToMavenLocal
+----
+
+Then add `mavenLocal()` to the repositories of your application.
+
+== Add the starter
+
+=== With Gradle
+
+Ask for each feature you need, one declaration per feature.
+A feature brings its Spring Boot starter with it:
+
+[source,kotlin,subs=attributes+]
+----
+repositories {
+    mavenCentral()
+    mavenLocal()
+}
+
+dependencies {
+    val barkous = "{group-id}:barkous-spring-boot-starter:{barkous-version}"
+    implementation(barkous) { capabilities { requireFeature("web") } }
+    implementation(barkous) { capabilities { requireFeature("data") } }
+    implementation(barkous) { capabilities { requireFeature("security") } }
+
+    testImplementation("{group-id}:barkous-archunit:{barkous-version}")
+    testImplementation("org.springframework.modulith:spring-modulith-core")
+}
+----
+
+[#with-maven]
+=== With Maven
+
+The libraries of each feature are optional dependencies of the starter.
+Add the starter, then the Spring Boot starters of the features you use: Barkous switches on what it finds.
+
+[source,xml,subs=attributes+]
+----
+<dependency>
+  <groupId>{group-id}</groupId>
+  <artifactId>barkous-spring-boot-starter</artifactId>
+  <version>{barkous-version}</version>
+</dependency>
+<dependency>
+  <groupId>org.springframework.boot</groupId>
+  <artifactId>spring-boot-starter-webmvc</artifactId>
+</dependency>
+<dependency>
+  <groupId>org.springframework.boot</groupId>
+  <artifactId>spring-boot-starter-data-jpa</artifactId>
+</dependency>
+----
+
+== Choose the features
+
+[cols="1,1,3"]
+|===
+|Feature |Library |What you get
+
+|always
+|
+|`CommandBus`, `QueryBus`, `DomainEventPublisher`, and the domain services (jMolecules `@Service`) declared as beans
+
+|`web`
+|Spring MVC
+|error answers, `PageQuery` parameters, `CrudRestController`
+
+|`data`
+|Spring Data JPA
+|safe search on JPA (`JpaSearchFactory`), `JpaCrudService`
+
+|`mongodb`
+|Spring Data MongoDB
+|safe search on documents (`MongoSearchFactory`)
+
+|`elasticsearch`
+|Spring Data Elasticsearch
+|safe search on a search engine (`ElasticsearchSearchFactory`)
+
+|`neo4j`
+|Spring Data Neo4j
+|safe search on the nodes of a graph (`Neo4jSearchFactory`)
+
+|`cassandra`
+|Spring Data Cassandra
+|search by key and index on wide columns (`CassandraSearchFactory`)
+
+|`redis`
+|Spring Data Redis
+|search by exact value on hashes (`RedisSearchFactory`)
+
+|`security`
+|OAuth2 resource server
+|JWT check, identity provider presets, `@PreAuthorize`
+
+|`restClient`
+|OpenFeign
+|token relay, error decoding
+
+|`oauth2Client`
+|OAuth2 client
+|application tokens for the REST clients
+
+|`batch`
+|Spring Batch
+|job launcher, job summaries, exit codes
+|===
+
+You do not need any `@ComponentScan` or `@Import`.
+See xref:features.adoc[Features and auto-configurations] for the condition of each feature.
+
+IMPORTANT: A web application without the `security` feature refuses to start.
+Security is on by default; see xref:security.adoc[Security].
+
+== Minimal configuration
+
+A web application with JPA and Keycloak needs very little:
+
+[source,yaml]
+----
+spring:
+  datasource:
+    url: ${DB_URL}
+    username: ${DB_USERNAME}
+    password: ${DB_PASSWORD}
+  security.oauth2.resourceserver.jwt:
+    issuer-uri: https://idp.example.com/realms/my-realm
+    audiences: my-api
+  # Spring Modulith finds the modules and their public part the Barkous way
+  modulith.detection-strategy: com.sqidram.barkousframework.archunit.BarkousModuleDetectionStrategy
+
+barkous:
+  security:
+    identity-provider:
+      type: keycloak
+      client-id: my-api
+----
+
+For local work without an identity provider, see xref:security.adoc#without-security[Without security].
+
+[#check-the-architecture]
+== Check the architecture
+
+Add two tests.
+They run on every build and fail when the code breaks a rule.
+
+[source,java]
+----
+@AnalyzeClasses(packages = "com.example", importOptions = ImportOption.DoNotIncludeTests.class)
+class ArchitectureTest {
+    @ArchTest static final ArchRule barkous = BarkousArchitectureRules.all();
+}
+----
+
+[source,java]
+----
+class ModularityTest {
+    static final ApplicationModules MODULES = ApplicationModules.of(MyApplication.class);
+
+    @Test
+    void modulesRespectTheirBoundaries() {
+        MODULES.verify();
+    }
+}
+----
+
+The first test checks the inside of each module; the second one checks the links between modules.
+See xref:architecture-checks.adoc[Architecture checks].
+
+== Next step
+
+Write a module with its domain, a command, a query and a REST API: xref:first-module.adoc[Build your first module].

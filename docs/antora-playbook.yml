@@ -1,0 +1,66 @@
+# Builds the Barkous documentation site (English and French) with Antora, the tool used by Spring.
+#
+#   cd docs && npm ci && npm run build
+#
+# Output: docs/build/site/index.html
+site:
+  title: Barkous Framework
+  # Address of the published site (GitHub Pages)
+  url: https://sisram-fr.github.io/barkous-framework
+  start_page: en@barkous::index.adoc
+  # Values used by the header and the footer (supplemental-ui/partials)
+  keys:
+    project_name: Barkous
+    repo_url: https://github.com/sisram-fr/barkous-framework
+    issues_url: https://github.com/sisram-fr/barkous-framework/issues
+    example_url: https://github.com/sisram-fr/barkous-framework/tree/develop/example
+    linkedin_url: https://linkedin.com/in/said-lasram
+    # "Maintained by sqidram" signature in the footer (empty = hidden)
+    signature: sqidram
+
+content:
+  sources:
+    # The parent folder: the root of the Git repository
+    - url: ..
+      branches: HEAD
+      start_paths: [docs/en, docs/fr]
+
+asciidoc:
+  attributes:
+    experimental: ''
+    hide-uri-scheme: ''
+    page-pagination: ''
+    # Section ids written like-this, so links read #check-the-architecture
+    idprefix: ''
+    idseparator: '-'
+    # Values used in the pages
+    project-name: Barkous
+    repo-url: https://github.com/sisram-fr/barkous-framework
+    repo-tree: https://github.com/sisram-fr/barkous-framework/tree/develop
+    repo-blob: https://github.com/sisram-fr/barkous-framework/blob/develop
+    issues-url: https://github.com/sisram-fr/barkous-framework/issues
+    linkedin-url: https://linkedin.com/in/said-lasram
+    group-id: com.sqidram.barkousframework
+    barkous-version: 0.0.1-SNAPSHOT
+    java-version: '25'
+    spring-boot-version: '4.2'
+    spring-cloud-version: '2026.0'
+    spring-modulith-version: '2.2'
+    gradle-version: 9.9.4
+
+antora:
+  extensions:
+    - require: '@antora/lunr-extension'
+      languages: [en, fr]
+
+ui:
+  bundle:
+    url: https://gitlab.com/antora/antora-ui-default/-/jobs/artifacts/HEAD/raw/build/ui-bundle.zip?job=bundle-stable
+    snapshot: true
+  supplemental_files: ./supplemental-ui
+
+output:
+  dir: ./build/site
+
+runtime:
+  fetch: false

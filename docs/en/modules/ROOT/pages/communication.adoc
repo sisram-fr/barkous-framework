@@ -1,0 +1,109 @@
+= How modules talk
+:description: Events, calls and reversed ports: the three ways two modules talk, and when to use each one.
+
+There are three ways for a module to talk to another one.
+Pick the first one that fits, in this order.
+
+[source,mermaid]
+.The three ways, from the loosest to the tightest
+----
+flowchart LR
+    student -- "1. event<br/>StudentEnrolledEvent" --> grading
+    grading -- "2. call<br/>CourseCatalog" --> course
+    course -. "3. reversed port<br/>CourseDeletionCheck" .-> grading
+----
+
+[cols="1,2,3"]
+|===
+|Way |When |How
+
+|*1. Event*
+|A module tells that something happened. It does not know who reacts.
+|The event lives in `domain.event` of the module that publishes it. The other module reacts in an `@ApplicationModuleListener`.
+
+|*2. Call*
+|A module needs an answer now.
+|The called module offers an interface in its root package (`CourseCatalog`), marked `@ApplicationRing`.
+
+|*3. Reversed port*
+|A module needs an answer from modules that depend on it.
+|It declares an interface in its root package (`CourseDeletionCheck`); the other modules implement it. No cycle.
+|===
+
+== 1. Event (preferred)
+
+The publisher records the event in its aggregate; the handler publishes it after saving.
+The listener of another module reacts after the commit, in its own transaction.
+
+[source,java]
+----
+@Component
+class StudentRosterListener {
+    @DomainEventHandler
+    @ApplicationModuleListener
+    void on(StudentEnrolledEvent event) {
+        roster.put(event.studentId(), event.name());
+    }
+}
+----
+
+* The event belongs to the module that publishes it, never to the listener's module.
+  A new listener must not change the publisher.
+* With the event publication registry, an event is never lost.
+  See xref:events.adoc[Domain events].
+* The listener keeps its own copy of what it needs.
+  In the example, `grading` keeps the names of the students, so it never calls `student`.
+
+== 2. Call
+
+The called module offers a small interface in its root package.
+It is an application service, so it is marked `@ApplicationRing`:
+
+[source,java]
+----
+@ApplicationRing
+public interface CourseCatalog {
+    Optional<CourseSummary> find(long id);
+
+    List<CourseSummary> findAll(Collection<Long> ids);
+
+    record CourseSummary(long id, String code, String title, int credits) {}
+}
+----
+
+* It returns simple records, never entities or aggregates.
+* Only the application ring of another module may call it.
+  The domain of another module must not: the rings check it.
+
+WARNING: Without `@ApplicationRing`, the rules cannot see that a domain calls it.
+Always put the ring on a public API.
+
+[#3-reversed-port]
+== 3. Reversed port
+
+`course` must not delete a course that has grades.
+But `grading` already uses `course`: if `course` called `grading`, there would be a cycle.
+So `course` declares what it needs, and the other modules implement it.
+
+[source,java]
+----
+// In course, public
+@ApplicationRing
+public interface CourseDeletionCheck {
+    Optional<String> reasonToKeep(long courseId);
+}
+
+// In grading.internal.application.service
+@Service
+class GradedCourseDeletionCheck implements CourseDeletionCheck { ... }
+----
+
+`CourseService` receives every `CourseDeletionCheck` bean of the application (`List<CourseDeletionCheck>`).
+A new module that uses courses adds its own check, without changing `course`.
+
+== Rules for the three ways
+
+* *No cycle* between modules. Use an event or a reversed port to go the other way.
+* *Ids, not objects*: across modules, keep typed ids (`StudentId`), never objects or JPA relations.
+* Spring Modulith fails the build on a cycle or on the use of a hidden part.
+  See xref:architecture-checks.adoc[Architecture checks].

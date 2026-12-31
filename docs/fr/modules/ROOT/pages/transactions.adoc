@@ -1,0 +1,77 @@
+= Transactions et sessions
+:description: Chaque lecture et chaque écriture tourne dans une transaction ; l'open-in-view est désactivé.
+
+Dans Barkous, chaque lecture et chaque écriture tourne dans une transaction, ouverte par le bus ou par le service CRUD.
+La transaction se ferme avant que le contrôleur ne convertisse le résultat.
+Le contrôleur et Jackson ne lancent donc jamais de SQL.
+
+== L'open-in-view est désactivé
+
+Spring Boot active `spring.jpa.open-in-view` par défaut.
+Il garde la session de base de données ouverte jusqu'à l'écriture de la réponse HTTP : une relation lazy peut encore être chargée dans le contrôleur ou par Jackson.
+Barkous le désactive, car il :
+
+* lance des requêtes SQL cachées hors de toute transaction, souvent une par ligne (le problème N+1) ;
+* garde une connexion du pool pendant toute la requête, même pendant un appel distant lent ;
+* cache du code qui ne marche que par chance.
+
+[source,mermaid]
+.Où la transaction commence et finit
+----
+sequenceDiagram
+    participant C as Contrôleur
+    participant B as Bus ou service CRUD
+    participant DB as Base de données
+
+    C->>B: commande, requête ou appel CRUD
+    Note over B,DB: transaction ouverte
+    B->>DB: SQL
+    DB-->>B: lignes
+    Note over B,DB: transaction fermée
+    B-->>C: vue ou entité (détachée)
+    C->>C: conversion en JSON, aucun SQL ici
+----
+
+Une application peut encore régler `spring.jpa.open-in-view: true`, mais elle ne devrait pas en avoir besoin.
+L'exemple a un test qui échoue si l'intercepteur d'open-in-view est présent.
+
+== Commandes et requêtes
+
+* Le `CommandBus` ouvre une transaction en lecture et écriture ; le `QueryBus` une transaction en lecture seule.
+* Une `DomainException` ou toute exception d'exécution annule la transaction.
+* Le modèle de lecture renvoie des vues (des records), pas des entités JPA : rien de lazy ne peut s'échapper.
+* Un handler n'a besoin d'aucun `@Transactional`.
+
+== Le CRUD prêt à l'emploi
+
+`JpaCrudService` ouvre lui-même la transaction, en lecture seule pour les lectures.
+L'entité sort du service détachée :
+
+* Une relation lazy lue par le mapper doit être chargée avant.
+  Listez-la dans `fetchedRelations()`, et ajoutez `@BatchSize` dessus pour qu'une page la charge en une seule requête, et non une requête par ligne :
++
+[source,java]
+----
+@Override
+protected Set<String> fetchedRelations() {
+    return Set.of("topics");
+}
+----
++
+Une relation lazy non listée échoue avec `LazyInitializationException` (une 500).
+* `PUT` et `PATCH` enregistrent une entité détachée dans une nouvelle transaction (`merge` JPA).
+  `PATCH` la lit d'abord, dans une autre transaction : ajoutez un champ `@Version` pour refuser un changement fait par quelqu'un d'autre entre-temps.
+
+== Événements et transactions
+
+* Un événement est enregistré dans la table `event_publication` dans la même transaction que le changement.
+* `@ApplicationModuleListener` tourne après le commit, dans sa propre transaction.
+* Un stockage hors de la base (un moteur de recherche) n'est jamais dans la transaction : le registre des événements garde l'événement jusqu'à ce que le listener l'ait écrit.
+
+Voir xref:events.adoc[Les événements du domaine].
+
+== Les erreurs de base de données
+
+Une clé unique ou une clé étrangère violée reçoit une 400 et un `ErrorPayload`, pas une 500.
+La réponse dit si c'est une clé unique ou une clé étrangère, avec le nom de la contrainte quand il suit la forme `uk_...` ou `fk_...`.
+Le message complet de la base reste dans les logs.

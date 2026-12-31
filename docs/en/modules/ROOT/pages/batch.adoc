@@ -1,0 +1,165 @@
+= Batches
+:description: Spring Batch jobs started from the command line or a REST API, with job summaries and exit codes.
+
+The `batch` feature adds a few pieces on top of Spring Batch: a service to start, stop and follow jobs, a command line runner, clear exit codes, and ready-made steps for imports.
+It switches on when Spring Batch is on the classpath and configured (a `JobRepository` exists).
+
+== Name the jobs
+
+List the jobs of the application in an enum.
+The job name is the name of the Spring Batch `Job` bean.
+
+[source,java]
+----
+@Getter
+@RequiredArgsConstructor
+public enum SchoolJob implements BatchType<SchoolJob> {
+    IMPORT_STUDENTS("import-students"),
+    EXPORT_GRADES("export-grades");
+
+    private final String jobName;
+}
+----
+
+== The batch service
+
+Extend `AbstractBatchService`.
+It starts the jobs without blocking, refuses to start a job twice, and lists the executions.
+
+[source,java]
+----
+@Service
+class SchoolBatchService extends AbstractBatchService<SchoolJob> {
+    SchoolBatchService(ApplicationContext context, JobOperator asyncJobOperator, JobRepository jobRepository,
+                       BarkousBatchProperties properties, JobSummaryMapper mapper) {
+        super(context, asyncJobOperator, jobRepository, properties, mapper);
+    }
+}
+----
+
+[cols="2,3"]
+|===
+|Method |Role
+
+|`executeJob(JobRequest)`
+|starts a job, with its parameters, without waiting for its end
+
+|`stopJob(JobRequest)`
+|stops the running executions of a job
+
+|`getJobNames()`
+|the names of the jobs
+
+|`getJobStatus(job, runningOnly)`
+|the executions of a job, as `JobSummary` (id, name, status, dates)
+
+|`getLastJobExecutionForEachJob(jobs)`
+|the last execution of each job
+|===
+
+A job that is already running is refused, unless `barkous.batch.force` is `true`: then the running executions are stopped first.
+
+== From the command line
+
+`BatchCommandLineRunner` runs one job, then exits the process:
+
+[source,shell]
+----
+java -jar school-batch.jar --job.name=import-students --force=true
+----
+
+[source,java]
+----
+@Bean
+CommandLineRunner batchRunner(SchoolBatchService service, BarkousBatchProperties properties) {
+    return new BatchCommandLineRunner<>(service, new SystemExitHandler(), properties, SchoolJob.class);
+}
+----
+
+`SystemExitHandler` ends the process with `System.exit`.
+An unknown or missing job name stops with an error.
+
+=== Exit codes
+
+A scheduler (cron, Kubernetes, Control-M) reads the exit code of the process:
+
+[cols="1,1,3"]
+|===
+|Code |Name |When
+
+|10
+|`NO_ERROR`
+|the job ended well
+
+|20
+|`INFRASTRUCTURE_ERROR`
+|an `InfrastructureException`: a database, a file or a remote service failed
+
+|30
+|`DOMAIN_ERROR`
+|a `DomainException`: a business rule refused the data
+
+|40
+|`UNHANDLED_ERROR`
+|any other error
+|===
+
+== From a REST API
+
+`JobExecutionController` is a base class for a REST controller on a `BatchService`.
+The subclass adds the mappings and the security:
+
+[source,java]
+----
+@RestController
+@RequestMapping(JobExecutionController.BATCH_CONTROLLER_URL)
+class SchoolJobController extends JobExecutionController<SchoolBatchService, SchoolJob> {
+    SchoolJobController(SchoolBatchService service) {
+        super(service);
+    }
+
+    @Override
+    @PostMapping
+    @PreAuthorize("hasRole('BATCH_ADMIN')")
+    public ResponseEntity<String> executeJob(@RequestBody JobRequest<SchoolJob> request) {
+        return super.executeJob(request);
+    }
+}
+----
+
+The jobs are started by an asynchronous `JobOperator` (`asyncJobOperator`), so the HTTP request returns at once.
+The `jobOperator` bean of Spring Boot stays the default one.
+
+== Ready-made steps
+
+[cols="1,3"]
+|===
+|Class |Role
+
+|`BasicCsvReader`
+|reads a CSV file, one resource per line
+
+|`CrudItemWriter`
+|writes each chunk through a `CrudService`. A failure fails the chunk, so the skip and retry policy of the step applies: rows are never lost silently.
+
+|`CsvParsingSkipPolicy`
+|skips the CSV lines that cannot be read, up to a maximum (200 by default), and logs each one
+
+|`DownloadTasklet`
+|downloads a file over HTTP, with an optional bearer token, and can keep a dated copy of the previous file
+
+|`DeleteAllTasklet`
+|deletes every entity of a `CrudService`, for example before a full import
+|===
+
+[source,mermaid]
+.A typical import job
+----
+flowchart LR
+    D["DownloadTasklet<br/>get the CSV file"] --> X["DeleteAllTasklet<br/>empty the table"]
+    X --> R["BasicCsvReader<br/>one resource per line"]
+    R --> W["CrudItemWriter<br/>through the CrudService"]
+----
+
+TIP: To call a protected API from a batch, add the `restClient` and `oauth2Client` features: the batch gets its own application token.
+See xref:rest-clients.adoc[REST clients].

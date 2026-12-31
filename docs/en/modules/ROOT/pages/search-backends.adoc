@@ -1,0 +1,157 @@
+= Search backends
+:description: What each storage can run: JPA, MongoDB, Elasticsearch, Neo4j, Cassandra and Redis.
+
+The same search contract runs on six kinds of storage.
+Storages do not all have the same power, so each backend tells what it can run with its `SearchCapabilities`.
+A query that needs more gets a 400, and the `search-fields` answer only lists what is allowed.
+
+== What each storage can run
+
+[cols="1,2,1,1,1,1,3"]
+|===
+|Storage |Operators |`or` / `not` |Sort |Autocomplete |Paging |Checked at startup
+
+|JPA
+|all
+|yes
+|yes
+|yes
+|page and total
+|path and type, through embedded values and to-one relations
+
+|MongoDB
+|all
+|yes
+|yes
+|yes
+|page and total
+|path and type
+
+|Elasticsearch
+|all
+|yes
+|yes
+|yes (total exact up to 40,000)
+|page and total
+|path and type; a searched text is a `Keyword` field; no `Nested` field
+
+|Neo4j
+|all
+|yes
+|yes
+|yes
+|page and total
+|path and type; properties of the node only, no relationship
+
+|Cassandra
+|`eq`, `gt`, `gte`, `lt`, `lte`
+|no
+|no
+|no
+|cursor only
+|path and type; each column is a key or has an index (SAI); a partition key only takes `eq`
+
+|Redis
+|`eq`
+|no
+|no
+|no
+|page and total
+|path and type; each property is `@Indexed`
+|===
+
+== The factories
+
+Each storage has its factory bean, switched on by its feature.
+The use is the same everywhere.
+
+[cols="1,1,3"]
+|===
+|Feature |Factory |Creating a searcher
+
+|`data`
+|`JpaSearchFactory`
+|`searches.searcher(StudentView.class, repository, StudentEntity.class)`
+
+|`mongodb`
+|`MongoSearchFactory`
+|`searches.searcher(StudentView.class, StudentDocument.class)`
+
+|`elasticsearch`
+|`ElasticsearchSearchFactory`
+|`searches.searcher(StudentCardView.class, StudentCardDocument.class)`
+
+|`neo4j`
+|`Neo4jSearchFactory`
+|`searches.searcher(PersonView.class, PersonNode.class)`
+
+|`cassandra`
+|`CassandraSearchFactory`
+|`searches.searcher(BookView.class, BookRow.class)`
+
+|`redis`
+|`RedisSearchFactory`
+|`searches.searcher(SessionView.class, SessionHash.class)`
+|===
+
+== JPA
+
+* The path may go through embedded values and to-one relations: `@Queryable(path = "teacher.name")`.
+* The repository must also be a `JpaSpecificationExecutor`. `BarkousRepository` is both.
+* Nothing is generated at build time: the backend uses the JPA Criteria API.
+
+== MongoDB
+
+* Every operator, `or` and `not`, sort, autocomplete and pages with a total.
+* The path is checked against the mapping of the document.
+
+== Elasticsearch
+
+* A searched text must be a `Keyword` field.
+  A `Text` field is analysed: `eq` and `startWith` would not mean the same thing.
+  So a `Text` field stops the application at startup:
++
+----
+StudentCardView.name: StudentCardDocument.name must be a Keyword field to be searched
+----
+* A `Nested` field is refused.
+* The total is exact up to 40,000 results.
+
+== Neo4j
+
+* Only the properties of the node itself can be searched, not its relationships.
+* Values are passed as Cypher parameters.
+
+== Cassandra
+
+Cassandra only answers what its keys and indexes allow.
+Barkous never uses `ALLOW FILTERING`, which reads the whole table.
+
+* Each searched column is a key or has a storage-attached index (SAI).
+* A partition key only takes `eq`.
+* No `or`, no `not`, no sort, no autocomplete.
+* No total: read the results with `scroll` and a cursor, never with `search`.
+
+[source,java]
+----
+CursorPage<BookRow> page = searcher.scroll("pages:gte:300", CursorQuery.first(50));
+----
+
+== Redis
+
+* Only `eq`, on properties marked `@Indexed`.
+* Pages have a total.
+
+== A read model in another storage
+
+A read model can live in another storage than the data it copies.
+The `directory` module of the xref:example.adoc[example] keeps the students in Elasticsearch, fed by the events of the `student` module.
+For the clients, nothing changes: the search contract is still a `@QueryModel` record.
+
+== The same contract everywhere
+
+`SearchBackendContract` is one test suite that every backend runs, against a real server in Docker (Testcontainers).
+`InMemorySearchBackend` is the reference.
+A test that needs a capability the backend does not have is skipped, never weakened.
+
+To add a storage, write a `SearchBackend`, then extend `SearchBackendContract` with a real server.

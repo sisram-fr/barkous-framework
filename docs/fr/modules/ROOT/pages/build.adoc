@@ -1,0 +1,66 @@
+= Construire depuis les sources
+:description: Construire Barkous, lancer ses tests et formater le code.
+
+== Prérequis
+
+* Un JDK 17 ou plus récent pour démarrer Gradle. Le projet est construit avec Java {java-version}, téléchargé tout seul si besoin (toolchain Gradle).
+* Docker, pour le build complet.
+* Git.
+
+== Les commandes
+
+[source,shell]
+----
+./gradlew build             # compile, tests, architecture rules, format check
+./gradlew spotlessApply     # format the code (and add the licence header)
+./gradlew publishToMavenLocal
+./gradlew :example:student:bootRun --args='--spring.profiles.active=local'
+----
+
+Avant une pull request, lancez le build complet sans le cache :
+
+[source,shell]
+----
+./gradlew clean build --no-build-cache
+----
+
+== Pourquoi Docker
+
+Les moteurs de recherche sont testés sur de vrais serveurs MongoDB, Elasticsearch, Neo4j, Cassandra et Redis (Testcontainers), et les tests d'API de l'exemple utilisent Elasticsearch.
+Sans Docker, les tests des moteurs sont sautés et les tests d'API de l'exemple échouent.
+
+== L'organisation du projet
+
+[cols="1,3"]
+|===
+|Dossier |Contenu
+
+|`barkous-kernel`
+|Java pur : les types DDD et CQRS, la pagination, la recherche, les erreurs, les ports de sécurité
+
+|`barkous-spring-boot-starter`
+|les auto-configurations, une par fonctionnalité
+
+|`barkous-archunit`
+|les règles d'architecture et la stratégie Spring Modulith, avec un bon et un mauvais exemple par règle
+
+|`example/student`
+|l'application de référence
+
+|`buildSrc`
+|les plugins de convention : Java, bibliothèque, application Spring Boot
+
+|`gradle/libs.versions.toml`
+|le catalogue de versions : toutes les versions vivent ici
+
+|`docs`
+|cette documentation (Antora)
+|===
+
+== Les conventions de build
+
+* Gradle {gradle-version} avec le DSL Kotlin, un catalogue de versions et des plugins de convention dans `buildSrc`.
+* Java {java-version} (toolchain), Spring Boot {spring-boot-version}, Spring Cloud {spring-cloud-version}, Spring Modulith {spring-modulith-version}.
+* Format : google-java-format, style AOSP, appliqué par Spotless. `spotlessCheck` tourne dans le build.
+* Couverture : des rapports JaCoCo pour chaque module.
+* Chaque JAR publié contient `LICENSE` et `NOTICE.md` dans `META-INF`.

@@ -1,0 +1,97 @@
+= Les modules métier
+:description: Un package par module métier, avec une partie publique et une partie cachée.
+
+Chaque sous-package direct de l'application est un *module* : `student`, `grading`, `course`...
+Un module a une partie publique, que les autres modules peuvent utiliser, et une partie cachée, que seul le module lui-même utilise.
+
+== L'organisation d'un module
+
+----
+com.example.order
+├── OrderCatalog              API publique, seulement si d'autres modules doivent l'appeler
+├── domain                    Java pur
+│   ├── aggregate             public : les agrégats et leurs identifiants typés
+│   ├── valueobject           public
+│   ├── event                 public : les autres modules écoutent ces événements
+│   ├── service               services du domaine, cachés
+│   └── repository            ports de dépôt, cachés
+└── internal                  caché
+    ├── application           command, query, listener, port, request, response...
+    ├── persistence           entity, repository, adapter
+    └── web                   controller, mapper, resource
+----
+
+== Public et caché
+
+[cols="2,1,3"]
+|===
+|Package |Visible des autres modules |Pourquoi
+
+|package racine (`com.example.order`)
+|oui
+|l'API publique (interfaces `@ApplicationRing`) et les ports inversés
+
+|`domain.aggregate`
+|oui
+|les autres modules gardent les identifiants typés (`OrderId`)
+
+|`domain.valueobject`
+|oui
+|des valeurs métier partagées
+
+|`domain.event`
+|oui
+|les autres modules écoutent les événements
+
+|`domain.service`, `domain.repository`
+|non
+|les règles et le stockage d'un module ne regardent que lui
+
+|`internal` et en dessous
+|non
+|les cas d'usage et le code technique
+|===
+
+La `BarkousModuleDetectionStrategy` indique à Spring Modulith quelle partie est publique.
+Vous n'avez besoin d'aucun `@NamedInterface`.
+La règle ArchUnit `internalPackagesStayInTheirModule()` contrôle aussi les packages `internal`.
+
+== Le module platform
+
+`platform` contient le code technique partagé : la configuration, la `Clock`, des réglages communs.
+Tous les modules peuvent l'utiliser, et il est entièrement ouvert.
+Il ne dépend jamais d'un module métier : la règle `platformIsIndependent()` le contrôle.
+
+== Deux styles de module
+
+[cols="1,2,2"]
+|===
+| |Domaine cœur |Contexte de support
+
+|Quand
+|de vraies règles métier, le cœur de l'application
+|des données de référence, avec peu ou pas de règles
+
+|Comment
+|agrégats, services du domaine, commandes, requêtes, événements
+|le xref:crud.adoc[CRUD prêt à l'emploi] : `JpaCrudService` et `CrudRestController`
+
+|Exemple
+|`student`, `grading`
+|`course`
+|===
+
+Commencez un contexte de support avec le CRUD.
+Dès que de vraies règles apparaissent, passez-le aux commandes et aux requêtes.
+
+== Les règles des packages
+
+* Chaque nouveau package reçoit un `package-info.java` avec une doc d'une ligne et `@NullMarked`, plus son anneau quand il commence un nouvel anneau.
+* Pas de package plat aux rôles mélangés : quand un package contient deux sortes de classes, découpez-le.
+* Les noms suivent le tableau de xref:naming.adoc[Noms et emplacements].
+
+== Les liens entre modules
+
+* *Pas de cycle* : si `grading` utilise `course`, alors `course` ne doit pas utiliser `grading`.
+* *Des identifiants, pas des objets* : un agrégat garde l'identifiant typé d'un agrégat d'un autre module (`StudentId`), jamais l'objet lui-même, et jamais une relation JPA entre modules.
+* Les modules se parlent de trois façons, expliquées dans xref:communication.adoc[Comment les modules se parlent].

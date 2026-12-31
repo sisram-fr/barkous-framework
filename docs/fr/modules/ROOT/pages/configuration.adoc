@@ -1,0 +1,173 @@
+= Les propriétés de configuration
+:description: Tous les réglages barkous.*, avec leur valeur par défaut.
+
+Tous les réglages de Barkous commencent par `barkous.`.
+Les valeurs par défaut sont sûres : vous ne réglez que ce dont votre application a besoin.
+Votre IDE les complète, car le starter fournit les métadonnées de configuration de Spring Boot.
+
+[#security]
+== `barkous.security`
+
+[cols="3,2,4"]
+|===
+|Propriété |Par défaut |Rôle
+
+|`barkous.security.enabled`
+|`true`
+|si les requêtes ont besoin d'un jeton d'accès valide. `false` n'est accepté qu'avec un profil autorisé.
+
+|`barkous.security.disable-allowed-profiles`
+|`local`, `dev`, `test`
+|les profils où `enabled=false` est accepté
+
+|`barkous.security.public-paths`
+|`/actuator/health`, `/actuator/health/**`, `/error`
+|les chemins (style Ant) accessibles sans jeton
+
+|`barkous.security.identity-provider.type`
+|`generic`
+|le préréglage des claims : `keycloak`, `entra-id` ou `generic`
+
+|`barkous.security.identity-provider.principal-claims`
+|ceux du préréglage
+|les claims qui portent le nom d'utilisateur, par ordre de priorité
+
+|`barkous.security.identity-provider.roles-claims`
+|ceux du préréglage
+|les claims qui portent les rôles, en chemins avec des points (`realm_access.roles`)
+
+|`barkous.security.identity-provider.client-id`
+|aucun
+|l'identifiant client OAuth2 de cette API. Avec Keycloak, ses rôles client s'ajoutent aux rôles du realm.
+
+|`barkous.security.identity-provider.authority-prefix`
+|`ROLE_`
+|le préfixe ajouté aux rôles lus dans le jeton
+
+|`barkous.security.user-directory.cache-ttl`
+|`5m`
+|combien de temps un profil de votre `UserDirectory` est gardé. `0` désactive le cache.
+
+|`barkous.security.user-directory.cache-max-size`
+|`10000`
+|le nombre maximum de profils en cache
+
+|`barkous.security.dev-user.username`
+|`dev-user`
+|l'utilisateur de chaque requête quand la sécurité est désactivée
+
+|`barkous.security.dev-user.authorities`
+|aucune
+|les autorités de cet utilisateur (`ROLE_TEACHER`...)
+|===
+
+=== `barkous.security.cors`
+
+[cols="3,2,4"]
+|===
+|Propriété |Par défaut |Rôle
+
+|`allowed-origins`
+|aucune
+|les origines exactes, écrites `scheme://host[:port]`
+
+|`allowed-origin-patterns`
+|aucun
+|les sous-domaines d'un domaine, écrits `scheme://*.domain.tld[:port]`. Un motif qui accepte tous les sites est refusé.
+
+|`allow-any-origin`
+|`false`
+|laisse tous les sites web appeler l'API (`Access-Control-Allow-Origin: *`). Refusé avec `allow-credentials` et avec une liste d'origines.
+
+|`allowed-methods`
+|`GET`, `POST`, `PUT`, `PATCH`, `DELETE`, `OPTIONS`
+|les méthodes autorisées entre origines
+
+|`allowed-headers`
+|`Authorization`, `Content-Type`
+|les en-têtes de requête autorisés entre origines
+
+|`exposed-headers`
+|aucun
+|les en-têtes de réponse qu'un navigateur peut lire
+
+|`allow-credentials`
+|`false`
+|si le navigateur envoie les cookies entre origines
+
+|`max-age`
+|`1h`
+|combien de temps un navigateur garde la réponse d'une requête de pré-vérification (preflight)
+|===
+
+[#search]
+== `barkous.search`
+
+[cols="3,2,4"]
+|===
+|Propriété |Par défaut |Rôle
+
+|`barkous.search.max-criteria`
+|`10`
+|le nombre maximum de critères dans une requête de recherche
+
+|`barkous.search.max-value-length`
+|`100`
+|la longueur maximum d'une valeur cherchée
+
+|`barkous.search.max-page-size`
+|`100`
+|la taille de page maximum ; une page plus grande y est ramenée
+|===
+
+== `barkous.rest-client`
+
+[cols="3,2,4"]
+|===
+|Propriété |Par défaut |Rôle
+
+|`barkous.rest-client.oauth2.client-registration-id`
+|aucun
+|l'enregistrement `spring.security.oauth2.client.registration.<id>` utilisé pour obtenir un jeton d'application (`client_credentials`) quand aucun jeton utilisateur n'est disponible. Vide désactive les appels machine à machine.
+|===
+
+== `barkous.batch`
+
+[cols="3,2,4"]
+|===
+|Propriété |Par défaut |Rôle
+
+|`barkous.batch.force`
+|`false`
+|arrête les exécutions en cours d'un job avant de le relancer. La ligne de commande le règle avec `--force=true`.
+|===
+
+== `barkous.domain-services`
+
+[cols="3,2,4"]
+|===
+|Propriété |Par défaut |Rôle
+
+|`barkous.domain-services.enabled`
+|`true`
+|déclare comme beans les classes `@Service` jMolecules des packages de l'application
+|===
+
+== Les réglages Spring que Barkous change ou demande
+
+[cols="3,4"]
+|===
+|Propriété |Pourquoi
+
+|`spring.jpa.open-in-view`
+|Barkous le règle à `false` par défaut. Voir xref:transactions.adoc[Transactions et sessions].
+
+|`spring.modulith.detection-strategy`
+|réglez-le à `com.sqidram.barkousframework.archunit.BarkousModuleDetectionStrategy` pour les contrôles des modules
+
+|`spring.modulith.events.republish-outstanding-events-on-restart`
+|`true` pour renvoyer les événements non traités avant un arrêt
+
+|`spring.security.oauth2.resourceserver.jwt.issuer-uri`, `audiences`
+|le fournisseur d'identité qui signe les jetons, et l'audience de cette API
+|===

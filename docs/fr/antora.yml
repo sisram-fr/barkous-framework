@@ -1,0 +1,24 @@
+# French version. "prerelease" keeps English as the main version: without it, Antora would pick
+# "fr", which sorts after "en".
+name: barkous
+title: Barkous
+version: fr
+display_version: Français
+prerelease: true
+start_page: index.adoc
+nav:
+  - modules/ROOT/nav.adoc
+asciidoc:
+  attributes:
+    lang: fr
+    caution-caption: Prudence
+    important-caption: Important
+    note-caption: Note
+    tip-caption: Astuce
+    warning-caption: Attention
+    example-caption: Exemple
+    figure-caption: Figure
+    table-caption: Tableau
+    toc-title: Sommaire
+    appendix-caption: Annexe
+    page-toctitle: Sommaire

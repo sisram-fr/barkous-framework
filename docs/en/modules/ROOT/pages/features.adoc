@@ -1,0 +1,107 @@
+= Features and auto-configurations
+:description: Each feature of the starter, the libraries it brings, when it switches on and the beans it declares.
+
+`barkous-spring-boot-starter` is one artifact with one auto-configuration per feature.
+A feature switches on by itself when its libraries are on the classpath.
+No `@ComponentScan` and no `@Import` are needed.
+
+== How features are published
+
+The libraries of each feature are a Gradle *feature variant*.
+In the published POM they are optional dependencies (Maven `<optional>`).
+
+* With Gradle, `requireFeature("security")` brings the libraries of the feature.
+* With Maven, add the Spring Boot starter of the feature yourself.
+
+Every bean below is `@ConditionalOnMissingBean`: declare your own bean to replace it.
+
+== The features
+
+[cols="1,2,2,3"]
+|===
+|Feature |Libraries |Switches on when |Main beans
+
+|always
+|`barkous-kernel`, Spring Boot auto-configuration
+|always
+|`CommandBus`, `QueryBus`, `DomainEventPublisher`; the jMolecules `@Service` classes of the application as beans (`barkous.domain-services.enabled`, default `true`)
+
+|`web`
+|`spring-boot-starter-webmvc`, `spring-boot-starter-validation`
+|a servlet web application with Spring MVC
+|`BarkousExceptionHandler` (`ErrorPayload` answers), `PageQueryArgumentResolver`
+
+|`data`
+|`spring-boot-starter-data-jpa`
+|Spring Data JPA and an `EntityManagerFactory`
+|`JpaSearchFactory`, the database error handler; open-in-view turned off
+
+|`mongodb`
+|`spring-boot-starter-data-mongodb`
+|a `MongoOperations` bean
+|`MongoSearchFactory`
+
+|`elasticsearch`
+|`spring-boot-starter-data-elasticsearch`
+|an `ElasticsearchOperations` bean
+|`ElasticsearchSearchFactory`
+
+|`neo4j`
+|`spring-boot-starter-data-neo4j`
+|`Neo4jOperations`, `Neo4jClient` and `Neo4jMappingContext` beans
+|`Neo4jSearchFactory`
+
+|`cassandra`
+|`spring-boot-starter-data-cassandra`
+|a `CassandraOperations` bean
+|`CassandraSearchFactory`
+
+|`redis`
+|`spring-boot-starter-data-redis`
+|a `RedisKeyValueTemplate` bean
+|`RedisSearchFactory`
+
+|`security`
+|`spring-boot-starter-security-oauth2-resource-server`, Caffeine
+|a servlet web application with Spring Security and a `JwtDecoder` class
+|the security filter chain, `CurrentUser`, the JWT converter, the CORS settings, the `ErrorPayload` 401 and 403 answers, the `UserDirectory` cache
+
+|`restClient`
+|`spring-cloud-starter-openfeign`
+|OpenFeign is on the classpath
+|`BearerTokenRelayInterceptor`
+
+|`oauth2Client`
+|`spring-boot-starter-security-oauth2-client`
+|`barkous.rest-client.oauth2.client-registration-id` is set
+|the `MachineTokenProvider` (`client_credentials`)
+
+|`batch`
+|`spring-boot-starter-batch-jdbc`, Spring Web
+|Spring Batch and a `JobRepository`
+|`asyncJobOperator`, `JobSummaryMapper`, the exit code mapper
+|===
+
+== The security guard
+
+A separate auto-configuration checks that a web application is protected.
+Unless `barkous.security.enabled=false`, the application refuses to start when the security feature is missing:
+
+----
+Barkous security is enabled but the security feature is not on the classpath. Add
+org.springframework.boot:spring-boot-starter-oauth2-resource-server (or requireFeature("security")
+on barkous-spring-boot-starter), or set barkous.security.enabled=false in a local, dev or test profile.
+----
+
+== The auto-configuration classes
+
+For reference, the classes listed in `META-INF/spring/org.springframework.boot.autoconfigure.AutoConfiguration.imports`:
+
+* `BarkousCqrsAutoConfiguration`, `BarkousDomainServicesAutoConfiguration`
+* `BarkousWebAutoConfiguration`
+* `BarkousDataAutoConfiguration`, `BarkousMongoSearchAutoConfiguration`, `BarkousElasticsearchSearchAutoConfiguration`, `BarkousNeo4jSearchAutoConfiguration`, `BarkousCassandraSearchAutoConfiguration`, `BarkousRedisSearchAutoConfiguration`
+* `BarkousSecurityAutoConfiguration`, `BarkousSecurityGuardAutoConfiguration`
+* `BarkousRestClientAutoConfiguration`
+* `BarkousBatchAutoConfiguration`
+
+The tests of the starter run with every library on the classpath, and remove one with `FilteredClassLoader` to check that its feature then stays off.

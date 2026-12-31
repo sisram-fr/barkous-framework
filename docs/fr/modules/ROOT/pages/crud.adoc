@@ -1,0 +1,187 @@
+= Le CRUD prêt à l'emploi
+:description: JpaCrudService et CrudRestController pour les données de référence avec peu de règles.
+
+Certaines parties d'une application sont des données de référence, presque sans règle : cours, pays, types de produits.
+Écrire pour elles des agrégats, des commandes et des requêtes serait un effort perdu.
+Barkous leur donne une création, une lecture, une mise à jour, une suppression et une recherche toutes prêtes.
+
+WARNING: N'utilisez le CRUD que pour ce genre de données.
+Dès que de vraies règles apparaissent, passez le module aux commandes et aux requêtes.
+
+== Les quatre pièces
+
+[cols="1,1,3"]
+|===
+|Pièce |Package |Rôle
+
+|Entité
+|`persistence.entity`
+|une entité JPA qui implémente `PersistentEntity<ID>`. C'est son propre modèle de lecture : elle peut donc porter `@Queryable`.
+
+|Dépôt
+|`persistence.repository`
+|un dépôt Spring Data (`BarkousRepository`, ou `JpaRepository` avec `JpaSpecificationExecutor`)
+
+|Service
+|`application.service`
+|étend `JpaCrudService` : toutes les opérations, dans une transaction
+
+|Contrôleur
+|`web.controller`
+|étend `CrudRestController` : expose les opérations que vous choisissez
+|===
+
+== L'entité
+
+[source,java]
+----
+@Entity
+@Table(name = "course")
+public class CourseEntity implements PersistentEntity<Long> {
+    @Id
+    @GeneratedValue(strategy = GenerationType.IDENTITY)
+    private @Nullable Long id;
+
+    @Queryable
+    @Column(nullable = false, unique = true, length = 20)
+    private String code;
+
+    @Queryable
+    private String title;
+
+    @Queryable
+    private Integer credits;
+
+    @ElementCollection(fetch = FetchType.LAZY)
+    @BatchSize(size = 100)
+    private List<String> topics = new ArrayList<>();
+}
+----
+
+== Le service
+
+[source,java]
+----
+@Service
+public class CourseService extends JpaCrudService<CourseRepository, CourseEntity, Long> {
+
+    CourseService(CourseRepository repository, JpaSearchFactory searches) {
+        super(repository, searches);
+    }
+
+    /** The topics are lazy, and CourseResource shows them. */
+    @Override
+    protected Set<String> fetchedRelations() {
+        return Set.of("topics");
+    }
+}
+----
+
+`JpaCrudService` implémente le port `CrudService` du noyau :
+
+[cols="2,3"]
+|===
+|Méthode |Rôle
+
+|`create`, `createAll`
+|ajoute une ou plusieurs entités
+
+|`getById`, `getAllByIds`
+|lit par identifiant ; `getById` lève `NotFoundException` (404)
+
+|`findAll(PageQuery)`, `findByExample`
+|une page d'entités, toutes ou celles qui ressemblent à un exemple
+
+|`search(query, PageQuery)`, `search(query)`
+|la xref:search.adoc[recherche sûre] sur les champs `@Queryable`
+
+|`getQueryableAttributes()`
+|les champs cherchables, leur type et leurs opérateurs
+
+|`update`
+|remplace une entité
+
+|`deleteById`, `count`, `existsById`
+|le reste
+|===
+
+* Chaque méthode tourne dans une transaction, en lecture seule pour les lectures : une sous-classe n'a besoin d'aucun `@Transactional`.
+* L'entité sort du service *détachée*, car l'open-in-view est désactivé.
+  Une relation lazy lue par le mapper doit être chargée avant : listez-la dans `fetchedRelations()`, et ajoutez `@BatchSize` dessus pour qu'une page la charge en une seule requête.
+  Une relation lazy non listée échoue avec `LazyInitializationException` (une 500).
+* `PUT` et `PATCH` enregistrent une entité détachée dans une nouvelle transaction (`merge` JPA).
+  `PATCH` la lit d'abord, dans une autre transaction : ajoutez un champ `@Version` pour refuser un changement fait par quelqu'un d'autre entre-temps.
+
+== Le mapper et la ressource
+
+Les clients ne voient jamais l'entité.
+Ils voient une ressource, et MapStruct écrit le mapper :
+
+[source,java]
+----
+@Mapper(componentModel = "spring")
+public interface CourseResourceMapper extends ResourceMapper<CourseEntity, CourseResource> {}
+----
+
+== Le contrôleur
+
+Toutes les opérations de `CrudRestController` sont `protected`.
+La sous-classe choisit celles qu'elle expose, avec ses propres mappings et sa sécurité :
+
+[source,java]
+----
+@RestController
+@RequestMapping("/api/v1/courses")
+class CourseController extends CrudRestController<CourseEntity, Long, CourseResource> {
+
+    CourseController(CourseService service, CourseResourceMapper mapper, Validator validator) {
+        super(service, mapper, validator);
+    }
+
+    @GetMapping
+    PagedResult<CourseResource> list(@RequestParam(name = "q", required = false) @Nullable String filter,
+                                     PageQuery pageQuery) {
+        return filter == null || filter.isBlank() ? findAll(pageQuery) : search(filter, pageQuery);
+    }
+
+    @GetMapping(CrudEndpoints.BY_ID)
+    CourseResource get(@PathVariable Long id) throws DomainException {
+        return getById(id);
+    }
+
+    @PostMapping
+    @ResponseStatus(HttpStatus.CREATED)
+    @PreAuthorize("hasRole('STUDENT_ADMIN')")
+    CourseResource add(@RequestBody CourseResource course) throws DomainException {
+        return create(course);
+    }
+}
+----
+
+Les méthodes `protected` : `create`, `createAll`, `getById`, `getByIds`, `findAll`, `findByExample`, `search`, `getDistinctValues` (autocomplétion), `getQueryableAttributes`, `update`, `partialUpdate`, `delete`, `deleteAll` et `validate`.
+
+== Une règle dans un module CRUD
+
+Un module CRUD peut quand même avoir une règle ou deux.
+Dans l'exemple, un cours qui a des notes doit être gardé.
+`CourseService` ajoute une méthode qui interroge d'abord les autres modules, par un xref:communication.adoc#3-reversed-port[port inversé] :
+
+[source,java]
+----
+public void deleteIfUnused(Long id) throws DomainException {
+    List<ErrorMessage> reasons = deletionChecks.stream()
+            .map(check -> check.reasonToKeep(id))
+            .flatMap(Optional::stream)
+            .map(reason -> new ErrorMessage(reason, AlertLevel.ERROR))
+            .toList();
+    if (!reasons.isEmpty()) {
+        throw new DomainException(reasons);
+    }
+    deleteById(id);
+}
+----
+
+== Le CRUD dans un batch
+
+`CrudItemWriter` écrit les lots (chunks) d'une étape Spring Batch par un `CrudService`, et `DeleteAllTasklet` le vide avant un import complet.
+Voir xref:batch.adoc[Les batchs].

@@ -1,0 +1,174 @@
+= Continuous integration
+:description: The GitHub Actions workflows, the quality checks, the branch rules and SonarQube.
+
+GitHub Actions check every pull request and every push to `develop` and `main`.
+A change is merged only when every check is green.
+
+[source,mermaid]
+.What runs on a pull request
+----
+flowchart LR
+    PR["Pull request<br/>to develop or main"] --> B["Build<br/>format, tests, coverage,<br/>Semgrep, new dependencies"]
+    PR --> S["Secrets<br/>gitleaks on the new commits"]
+    PR --> D["Documentation<br/>Antora build"]
+    B --> R["Quality report<br/>run summary + PR comment"]
+    B --> G{"CI gate"}
+    S --> G
+    D --> G
+    G -->|"all green"| M["Merge"]
+----
+
+== The checks
+
+[cols="1,1,3,1"]
+|===
+|Workflow |Job |What it checks |Blocks
+
+|Build
+|Format
+|`./gradlew spotlessCheck` (fix with `spotlessApply`)
+|yes
+
+|Build
+|Build and tests
+|`./gradlew build`: tests, integration tests, architecture rules. The storage backends and the example run on real servers in Docker (Testcontainers).
+|yes
+
+|Build
+|Coverage of the new code
+|pull request only: 80% of the changed lines are tested (diff-cover)
+|yes
+
+|Build
+|Static analysis
+|Semgrep: Java, FindSecBugs, secrets, OWASP Top 10, GitHub Actions rules
+|new ERROR and WARNING findings only
+
+|Build
+|SonarQube
+|push to `develop` only: static analysis, coverage and quality gate
+|no, a section of the quality report
+
+|Build
+|New dependencies
+|pull request of a public repository: no dependency with a high vulnerability
+|yes
+
+|Build
+|Quality report
+|joins every result in the run summary and in one pull request comment
+|no
+
+|Secrets
+|gitleaks
+|the commits of each push, on every branch, and of each pull request
+|yes
+
+|Documentation
+|Build the site
+|the Antora site builds without any warning; it is published on GitHub Pages from `develop`
+|yes
+
+|CI gate
+|CI gate
+|the branch name, then waits for every other check
+|yes
+
+|Security
+|every Monday
+|gitleaks on the whole history, full Semgrep report
+|yes
+
+|Security
+|Known vulnerabilities
+|OWASP Dependency-Check, fails from CVSS 7; on each push to `develop` and `main`, and every Monday
+|yes
+|===
+
+Every action is pinned by commit SHA, with its version in a comment.
+The runner is pinned too (`ubuntu-24.04`).
+Dependabot keeps the actions and the dependencies up to date.
+
+== Branches and pull request rules
+
+[source,mermaid]
+.The branches
+----
+gitGraph
+    commit
+    branch develop
+    commit
+    branch feat/search-limit
+    commit
+    commit
+    checkout develop
+    merge feat/search-limit
+    checkout main
+    merge develop tag: "release"
+----
+
+* `develop` is the default branch: every change goes there first, through a pull request.
+* `main` holds the released versions: it only gets a pull request from `develop` (or a `hotfix/` branch).
+* `develop` and `main` only change through a pull request. They cannot be deleted or force-pushed.
+* The branch is named `<type>/<description>`, in lower case. Types: `feat`, `fix`, `hotfix`, `chore`, `docs`, `refactor`, `test`, `perf`, `ci`, `build`, `release`. For instance: `fix/search-limit`.
+* The only required check is *CI gate*. It waits for all the other checks and fails when one of them fails, so a new workflow is required without changing the rules.
+* Every review comment must be resolved. Merge with squash or rebase: the history stays linear.
+
+The rules live in `.github/rulesets/`, one file per branch.
+Import them once in *Settings > Rules > Rulesets > New ruleset > Import a ruleset*, or with the GitHub CLI:
+
+[source,shell]
+----
+gh api repos/sisram-fr/barkous-framework/rulesets --method POST --input .github/rulesets/develop.json
+gh api repos/sisram-fr/barkous-framework/rulesets --method POST --input .github/rulesets/main.json
+----
+
+== SonarQube
+
+The SonarQube server is the Community edition: it analyses one branch only, so it runs on each push to `develop`, after the merge.
+Pull requests keep Semgrep.
+
+* The server is behind Cloudflare Access: the job opens a local tunnel with `cloudflared access tcp` and a service token, then runs `./gradlew sonar` with the classes and JaCoCo reports of the build.
+* Both steps live in the action `.github/actions/sonarqube`.
+* When a secret is missing (a fork, Dependabot), the analysis is skipped.
+* The README badge shows the quality gate of `develop`. GitHub cannot fetch the badge of a SonarQube behind Cloudflare Access, so the build reads the quality gate through the tunnel; then the job *Quality gate badge* draws `quality-gate.svg` and pushes it to the `badges` branch. That job gets no secret.
+
+[cols="1,1,3"]
+|===
+|Name |Kind |Value
+
+|`SONAR_CI_HOSTNAME`
+|variable
+|the host name protected by the Cloudflare Access service token
+
+|`CF_ACCESS_CLIENT_ID`
+|secret
+|Client ID of the Cloudflare service token
+
+|`CF_ACCESS_CLIENT_SECRET`
+|secret
+|Client Secret of the Cloudflare service token
+
+|`SONAR_TOKEN`
+|secret
+|a SonarQube project analysis token for the project key set in `build.gradle.kts`
+|===
+
+== Reports and false positives
+
+* Every report is kept as an artifact of the run. When the repository is public, Semgrep and OWASP also appear in the *Security* tab.
+* Semgrep: skip a file in `.semgrepignore`; a false positive gets a `nosemgrep` comment with the reason.
+* gitleaks: local test data is allowed in `.gitleaks.toml`; an old secret, already revoked, goes in `.gitleaksignore` with its fingerprint; a false positive gets a `gitleaks:allow` comment.
+* OWASP needs a free NVD API key in the `NVD_API_KEY` secret. False positives go in `config/dependency-check-suppressions.xml`, with a reason.
+
+== Run the checks locally
+
+[source,shell]
+----
+gitleaks git . --config .gitleaks.toml
+pipx install semgrep==1.190.0
+semgrep scan --config p/default --config p/java --config p/findsecbugs --config p/secrets \
+  --config p/owasp-top-ten --metrics=off
+NVD_API_KEY=... ./gradlew dependencyCheckAggregate --no-configuration-cache --no-parallel
+cd docs && npm ci && npm run build
+----

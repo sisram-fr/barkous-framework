@@ -1,0 +1,108 @@
+= Domain events
+:description: Publish domain events, listen to them in other modules, and never lose one.
+
+A domain event tells that something happened: `StudentEnrolledEvent`, `GradeRecordedEvent`.
+The publisher does not know who reacts.
+Events are the preferred way for modules to talk; see xref:communication.adoc[How modules talk].
+
+== Record and publish
+
+The aggregate records the event; the handler publishes it after saving:
+
+[source,java]
+----
+// In the aggregate
+registerEvent(new StudentEnrolledEvent(id, name, email.value(), enrolledBy, clock.instant()));
+
+// In the command handler
+students.save(student);
+events.publishEventsOf(student);   // DomainEventPublisher
+----
+
+`DomainEventPublisher` is a port of the kernel.
+The starter implements it with Spring application events, so listeners are plain Spring listeners.
+It also has `publish(event)` and `publishAll(events)`.
+
+== Listen in another module
+
+Use `@ApplicationModuleListener` of Spring Modulith.
+Add the jMolecules `@DomainEventHandler` too: the naming rule then checks that the class ends with `Listener`.
+
+[source,java]
+----
+@Component
+class StudentRosterListener {
+    @DomainEventHandler
+    @ApplicationModuleListener
+    void on(StudentEnrolledEvent event) {
+        roster.put(event.studentId(), event.name());
+    }
+}
+----
+
+`@ApplicationModuleListener` means:
+
+* after the commit of the publisher: a rolled-back enrollment publishes nothing;
+* in another thread: the client does not wait for the listeners;
+* in a transaction of its own: a failing listener does not undo the enrollment.
+
+[source,mermaid]
+.An event, from the commit to the listener
+----
+sequenceDiagram
+    participant H as EnrollStudentHandler
+    participant DB as Database
+    participant R as event_publication table
+    participant L as StudentRosterListener
+
+    H->>DB: save the student
+    H->>R: store the event (same transaction)
+    Note over H,R: commit
+    R-)L: after the commit, in another thread
+    L->>DB: update the roster (its own transaction)
+    L->>R: mark the event as done
+----
+
+== Never lose an event
+
+The *event publication registry* of Spring Modulith makes events safe.
+Add it to the application:
+
+[source,kotlin]
+----
+implementation("org.springframework.modulith:spring-modulith-events-api")
+runtimeOnly("org.springframework.modulith:spring-modulith-events-jpa")
+runtimeOnly("org.springframework.modulith:spring-modulith-events-jackson")
+----
+
+* Each event is stored in the `event_publication` table, in the same transaction as the change.
+* It is marked as done once the listener has handled it.
+* When the application stops or a listener fails, the event stays in the table and can be sent again: set `spring.modulith.events.republish-outstanding-events-on-restart=true`, or use `IncompleteEventPublications`.
+
+In production, create the `event_publication` table with your other tables.
+
+TIP: A listener can feed another storage that is not in the transaction, such as a search engine.
+The `directory` module of the example feeds Elasticsearch this way: when Elasticsearch is down, the event waits in the registry.
+
+== Rules for events
+
+* The event lives in `domain.event` of the module that publishes it, never in the listener's module.
+* It only has final fields: a record is the easy way.
+* It carries ids and plain values, never aggregates or entities.
+* A new listener must not change the publisher.
+
+[#test-a-listener]
+== Test a listener
+
+The listener runs in another thread.
+An API test waits with https://github.com/awaitility/awaitility[Awaitility], never with `Thread.sleep`:
+
+[source,java]
+----
+mockMvc.perform(post("/api/v1/students").content(body).with(admin()))
+        .andExpect(status().isCreated());
+
+await().until(() -> roster.nameOf(studentId).isPresent());
+----
+
+A plain Java test of the aggregate checks the recorded events with `pullDomainEvents()`.

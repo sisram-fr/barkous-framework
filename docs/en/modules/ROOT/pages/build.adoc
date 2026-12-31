@@ -1,0 +1,66 @@
+= Build from source
+:description: Build Barkous, run its tests and format the code.
+
+== Requirements
+
+* A JDK 17 or later to start Gradle. The project is built with Java {java-version}, downloaded automatically when needed (Gradle toolchain).
+* Docker, for the full build.
+* Git.
+
+== The commands
+
+[source,shell]
+----
+./gradlew build             # compile, tests, architecture rules, format check
+./gradlew spotlessApply     # format the code (and add the licence header)
+./gradlew publishToMavenLocal
+./gradlew :example:student:bootRun --args='--spring.profiles.active=local'
+----
+
+Before a pull request, run the full build without the cache:
+
+[source,shell]
+----
+./gradlew clean build --no-build-cache
+----
+
+== Why Docker
+
+The search backends are tested on real MongoDB, Elasticsearch, Neo4j, Cassandra and Redis servers (Testcontainers), and the API tests of the example use Elasticsearch.
+Without Docker, the backend tests are skipped and the API tests of the example fail.
+
+== The project layout
+
+[cols="1,3"]
+|===
+|Folder |Content
+
+|`barkous-kernel`
+|plain Java: DDD and CQRS types, paging, search, errors, security ports
+
+|`barkous-spring-boot-starter`
+|the auto-configurations, one per feature
+
+|`barkous-archunit`
+|the architecture rules and the Spring Modulith strategy, with a good and a bad fixture per rule
+
+|`example/student`
+|the reference application
+
+|`buildSrc`
+|the convention plugins: Java, library, Spring Boot application
+
+|`gradle/libs.versions.toml`
+|the version catalog: every version lives here
+
+|`docs`
+|this documentation (Antora)
+|===
+
+== Build conventions
+
+* Gradle {gradle-version} with the Kotlin DSL, a version catalog and convention plugins in `buildSrc`.
+* Java {java-version} (toolchain), Spring Boot {spring-boot-version}, Spring Cloud {spring-cloud-version}, Spring Modulith {spring-modulith-version}.
+* Format: google-java-format, AOSP style, applied by Spotless. `spotlessCheck` runs in the build.
+* Coverage: JaCoCo reports for each module.
+* Each published JAR holds `LICENSE` and `NOTICE.md` in `META-INF`.

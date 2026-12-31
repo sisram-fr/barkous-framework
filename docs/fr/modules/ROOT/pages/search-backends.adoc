@@ -1,0 +1,157 @@
+= Les moteurs de recherche
+:description: Ce que chaque stockage sait lancer : JPA, MongoDB, Elasticsearch, Neo4j, Cassandra et Redis.
+
+Le même contrat de recherche tourne sur six types de stockage.
+Les stockages n'ont pas tous la même puissance : chaque moteur dit ce qu'il sait lancer avec ses `SearchCapabilities`.
+Une requête qui demande plus reçoit une 400, et la réponse `search-fields` ne liste que ce qui est permis.
+
+== Ce que chaque stockage sait lancer
+
+[cols="1,2,1,1,1,1,3"]
+|===
+|Stockage |Opérateurs |`or` / `not` |Tri |Autocomplétion |Pagination |Contrôlé au démarrage
+
+|JPA
+|tous
+|oui
+|oui
+|oui
+|page et total
+|chemin et type, à travers les valeurs embarquées et les relations vers un seul objet
+
+|MongoDB
+|tous
+|oui
+|oui
+|oui
+|page et total
+|chemin et type
+
+|Elasticsearch
+|tous
+|oui
+|oui
+|oui (total exact jusqu'à 40 000)
+|page et total
+|chemin et type ; un texte cherché est un champ `Keyword` ; pas de champ `Nested`
+
+|Neo4j
+|tous
+|oui
+|oui
+|oui
+|page et total
+|chemin et type ; seulement les propriétés du nœud, pas les relations
+
+|Cassandra
+|`eq`, `gt`, `gte`, `lt`, `lte`
+|non
+|non
+|non
+|curseur seulement
+|chemin et type ; chaque colonne est une clé ou a un index (SAI) ; une clé de partition n'accepte que `eq`
+
+|Redis
+|`eq`
+|non
+|non
+|non
+|page et total
+|chemin et type ; chaque propriété est `@Indexed`
+|===
+
+== Les fabriques
+
+Chaque stockage a son bean de fabrique, activé par sa fonctionnalité.
+L'usage est le même partout.
+
+[cols="1,1,3"]
+|===
+|Fonctionnalité |Fabrique |Créer un searcher
+
+|`data`
+|`JpaSearchFactory`
+|`searches.searcher(StudentView.class, repository, StudentEntity.class)`
+
+|`mongodb`
+|`MongoSearchFactory`
+|`searches.searcher(StudentView.class, StudentDocument.class)`
+
+|`elasticsearch`
+|`ElasticsearchSearchFactory`
+|`searches.searcher(StudentCardView.class, StudentCardDocument.class)`
+
+|`neo4j`
+|`Neo4jSearchFactory`
+|`searches.searcher(PersonView.class, PersonNode.class)`
+
+|`cassandra`
+|`CassandraSearchFactory`
+|`searches.searcher(BookView.class, BookRow.class)`
+
+|`redis`
+|`RedisSearchFactory`
+|`searches.searcher(SessionView.class, SessionHash.class)`
+|===
+
+== JPA
+
+* Le chemin peut traverser les valeurs embarquées et les relations vers un seul objet : `@Queryable(path = "teacher.name")`.
+* Le dépôt doit aussi être un `JpaSpecificationExecutor`. `BarkousRepository` est les deux.
+* Rien n'est généré à la compilation : le moteur utilise l'API JPA Criteria.
+
+== MongoDB
+
+* Tous les opérateurs, `or` et `not`, le tri, l'autocomplétion et les pages avec un total.
+* Le chemin est contrôlé par rapport au mapping du document.
+
+== Elasticsearch
+
+* Un texte cherché doit être un champ `Keyword`.
+  Un champ `Text` est analysé : `eq` et `startWith` n'y voudraient pas dire la même chose.
+  Un champ `Text` arrête donc l'application au démarrage :
++
+----
+StudentCardView.name: StudentCardDocument.name must be a Keyword field to be searched
+----
+* Un champ `Nested` est refusé.
+* Le total est exact jusqu'à 40 000 résultats.
+
+== Neo4j
+
+* Seules les propriétés du nœud lui-même peuvent être cherchées, pas ses relations.
+* Les valeurs sont passées en paramètres Cypher.
+
+== Cassandra
+
+Cassandra ne répond qu'à ce que ses clés et ses index permettent.
+Barkous n'utilise jamais `ALLOW FILTERING`, qui lit toute la table.
+
+* Chaque colonne cherchée est une clé ou a un index attaché au stockage (SAI).
+* Une clé de partition n'accepte que `eq`.
+* Pas de `or`, pas de `not`, pas de tri, pas d'autocomplétion.
+* Pas de total : lisez les résultats avec `scroll` et un curseur, jamais avec `search`.
+
+[source,java]
+----
+CursorPage<BookRow> page = searcher.scroll("pages:gte:300", CursorQuery.first(50));
+----
+
+== Redis
+
+* Seulement `eq`, sur les propriétés marquées `@Indexed`.
+* Les pages ont un total.
+
+== Un modèle de lecture dans un autre stockage
+
+Un modèle de lecture peut vivre dans un autre stockage que les données qu'il copie.
+Le module `directory` de l'xref:example.adoc[exemple] garde les étudiants dans Elasticsearch, alimenté par les événements du module `student`.
+Pour les clients, rien ne change : le contrat de recherche reste un record `@QueryModel`.
+
+== Le même contrat partout
+
+`SearchBackendContract` est une suite de tests que chaque moteur lance, sur un vrai serveur dans Docker (Testcontainers).
+`InMemorySearchBackend` est la référence.
+Un test qui demande une capacité que le moteur n'a pas est sauté, jamais affaibli.
+
+Pour ajouter un stockage, écrivez un `SearchBackend`, puis étendez `SearchBackendContract` avec un vrai serveur.

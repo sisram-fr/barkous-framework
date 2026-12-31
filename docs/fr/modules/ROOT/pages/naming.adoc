@@ -1,0 +1,127 @@
+= Noms et emplacements
+:description: Le package dit ce qu'est une classe ; une classe qui a un rôle technique finit par ce rôle.
+
+Le package dit ce qu'est une classe.
+Une classe qui a un rôle technique finit par ce rôle.
+`BarkousArchitectureRules.namingConventions()` le contrôle à chaque build.
+
+== Le tableau
+
+[cols="2,2,2"]
+|===
+|Nature |Package |Nom
+
+|Racine d'agrégat
+|`domain.aggregate`
+|nom métier : `Student`
+
+|Objet valeur
+|`domain.valueobject`
+|nom métier : `Email`, `Grade`
+
+|Événement du domaine
+|`domain.event`
+|`...Event`
+
+|Service du domaine
+|`domain.service`
+|`...Service`
+
+|Port de dépôt
+|`domain.repository`
+|`...Repository`
+
+|Commande et son handler
+|`application.command`
+|`...Command`, `...Handler`
+
+|Requête et son handler
+|`application.query`
+|`...Query`, `...Handler`
+
+|Listener d'événements
+|`application.listener`
+|`...Listener`
+
+|Port applicatif
+|`application.port`
+|nom de rôle : `StudentReadModel`
+
+|Adaptateur secondaire
+|`persistence.adapter` (ou un autre `adapter`)
+|`...Adapter`
+
+|Entité JPA
+|`persistence.entity`
+|`...Entity`
+
+|Document MongoDB ou Elasticsearch
+|`persistence.document`
+|`...Document`
+
+|Nœud Neo4j
+|`persistence.node`
+|`...Node`
+
+|Ligne Cassandra
+|`persistence.row`
+|`...Row`
+
+|Hash Redis
+|`persistence.hash`
+|`...Hash`
+
+|Dépôt Spring Data
+|`persistence.repository`
+|`...JpaRepository` (`...Repository` dans un module CRUD)
+
+|Contrôleur
+|`web.controller`
+|`...Controller`
+|===
+
+== Les règles derrière le tableau
+
+Chaque ligne est une règle de `BarkousArchitectureRules`.
+`namingConventions()` les réunit, et `all()` inclut `namingConventions()`.
+
+[cols="2,3"]
+|===
+|Règle |Ce qu'elle contrôle
+
+|`aggregatesLiveInTheAggregatePackage()`
+|les racines d'agrégat vivent dans `domain.aggregate`
+
+|`valueObjectsLiveInTheValueObjectPackage()`
+|les objets valeur vivent dans `domain.valueobject`
+
+|`domainEventsAreNamedAndPlaced()`
+|les événements finissent par `Event` et vivent dans `domain.event`
+
+|`domainServicesAreNamedAndPlaced()`
+|les services du domaine finissent par `Service` et vivent dans `domain.service`
+
+|`repositoriesAreNamedAndPlaced()`
+|les ports de dépôt finissent par `Repository` et vivent dans `domain.repository`
+
+|`messagesAndHandlersAreNamed()`
+|les commandes, les requêtes et les handlers ont leur suffixe et leur package
+
+|`eventListenersAreNamed()`
+|une classe avec une méthode `@DomainEventHandler` finit par `Listener`
+
+|`secondaryAdaptersAreNamed()`
+|les adaptateurs secondaires (persistance, clients...) finissent par `Adapter`
+
+|`jpaEntitiesAreNamed()`
+|les entités JPA finissent par `Entity` : ce sont des tables, pas des objets du domaine
+
+|`storageModelsAreNamed()`
+|chaque modèle de stockage porte le nom de son stockage et vit dans son propre package de persistance
+|===
+
+== Bon à savoir
+
+* La requête et la réponse d'une API REST vivent dans `application.request` et `application.response`.
+* Un mapper MapStruct vit dans `web.mapper` ; la ressource REST d'un module CRUD dans `web.resource`.
+* Pas de package plat aux rôles mélangés : quand un package contient deux sortes de classes, découpez-le.

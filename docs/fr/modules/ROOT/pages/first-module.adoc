@@ -1,0 +1,390 @@
+= Écrire son premier module
+:description: Un tutoriel pas à pas : un module métier avec son domaine, une commande, une requête, un adaptateur et une API REST.
+
+Ce tutoriel construit un module `order` (commandes client), pas à pas.
+Chaque étape ajoute une partie, dans l'anneau où elle a sa place.
+À la fin, le module accepte de nouvelles commandes en REST, publie un événement et répond aux recherches.
+
+TIP: L'xref:example.adoc[exemple de l'école] suit les mêmes étapes avec plus de règles.
+Ouvrez-le à côté de cette page si vous voulez une version complète.
+
+== Le plan
+
+[source,mermaid]
+.Ce que nous construisons, anneau par anneau
+----
+flowchart TB
+    subgraph infrastructure["Anneau infrastructure (internal)"]
+        C["web.controller<br/>OrderController"]
+        A["persistence.adapter<br/>OrderRepositoryAdapter<br/>OrderReadModelAdapter"]
+        E["persistence.entity + repository<br/>OrderEntity, OrderJpaRepository"]
+    end
+    subgraph application["Anneau application (internal)"]
+        H["command<br/>PlaceOrderCommand + Handler"]
+        Q["query<br/>SearchOrdersQuery + Handler"]
+        P["port<br/>OrderReadModel"]
+    end
+    subgraph domain["Anneau domaine"]
+        AG["aggregate<br/>Order, OrderId"]
+        EV["event<br/>OrderPlacedEvent"]
+        R["repository<br/>OrderRepository"]
+    end
+    C --> H
+    C --> Q
+    H --> AG
+    H --> R
+    Q --> P
+    A -.->|implémente| R
+    A -.->|implémente| P
+    A --> E
+----
+
+Les packages du module :
+
+----
+com.example.order
+├── domain
+│   ├── aggregate     Order, OrderId
+│   ├── event         OrderPlacedEvent
+│   └── repository    OrderRepository
+└── internal
+    ├── application
+    │   ├── command   PlaceOrderCommand, PlaceOrderHandler
+    │   ├── query     SearchOrdersQuery, SearchOrdersHandler
+    │   ├── port      OrderReadModel
+    │   ├── request   PlaceOrderRequest
+    │   └── response  OrderView
+    ├── persistence
+    │   ├── entity      OrderEntity
+    │   ├── repository  OrderJpaRepository
+    │   └── adapter     OrderRepositoryAdapter, OrderReadModelAdapter
+    └── web
+        └── controller  OrderController
+----
+
+== Étape 1 : marquer les anneaux
+
+Chaque package reçoit un `package-info.java` avec une doc d'une ligne et `@NullMarked`.
+Le package qui commence un anneau porte aussi l'anneau.
+Un anneau posé sur `domain` couvre `domain.aggregate`, `domain.event` et le reste.
+
+[source,java]
+----
+/** The order model and its rules, in plain Java. */
+@DomainRing
+@NullMarked
+package com.example.order.domain;
+
+import org.jmolecules.architecture.onion.simplified.DomainRing;
+import org.jspecify.annotations.NullMarked;
+----
+
+Faites de même avec `@ApplicationRing` sur `internal.application` et `@InfrastructureRing` sur `internal.persistence` et `internal.web`.
+
+== Étape 2 : l'identifiant typé
+
+Un identifiant typé ne peut pas être confondu avec celui d'un autre agrégat.
+Un record est le plus simple :
+
+[source,java]
+----
+package com.example.order.domain.aggregate;
+
+public record OrderId(UUID value) implements TypedId<UUID> {
+    public static OrderId generate() {
+        return new OrderId(UUID.randomUUID());
+    }
+}
+----
+
+== Étape 3 : l'agrégat et son événement
+
+L'agrégat contrôle ses propres règles et enregistre un événement à chaque changement.
+Son état change par des méthodes qui portent un nom métier, jamais par des setters.
+
+[source,java]
+----
+package com.example.order.domain.aggregate;
+
+public class Order extends BaseAggregateRoot<Order, OrderId> {
+    private final OrderId id;
+    private final String customer;
+    private final BigDecimal amount;
+    private final Instant placedOn;
+
+    private Order(OrderId id, String customer, BigDecimal amount, Instant placedOn) {
+        this.id = id;
+        this.customer = customer;
+        this.amount = amount;
+        this.placedOn = placedOn;
+    }
+
+    public static Order place(String customer, BigDecimal amount, Clock clock)
+            throws DomainException {
+        if (amount.signum() <= 0) {
+            throw new DomainException("The amount must be positive", AlertLevel.ERROR);
+        }
+        Order order = new Order(OrderId.generate(), customer, amount, clock.instant());
+        order.registerEvent(new OrderPlacedEvent(order.id, customer, amount, order.placedOn));
+        return order;
+    }
+
+    /** Rebuilds a stored order. Used by the persistence adapter only: no rule, no event. */
+    public static Order restore(OrderId id, String customer, BigDecimal amount, Instant placedOn) {
+        return new Order(id, customer, amount, placedOn);
+    }
+
+    @Override
+    public OrderId getId() {
+        return id;
+    }
+
+    // getters...
+}
+----
+
+[source,java]
+----
+package com.example.order.domain.event;
+
+public record OrderPlacedEvent(OrderId orderId, String customer, BigDecimal amount, Instant occurredOn)
+        implements DomainEvent {}
+----
+
+L'événement vit dans `domain.event` : les autres modules peuvent l'écouter.
+
+== Étape 4 : le port de dépôt
+
+Le domaine dit ce dont il a besoin ; l'infrastructure le fera.
+
+[source,java]
+----
+package com.example.order.domain.repository;
+
+@Repository   // org.jmolecules.ddd.annotation.Repository
+public interface OrderRepository {
+    void save(Order order);
+
+    Optional<Order> findById(OrderId id);
+}
+----
+
+== Étape 5 : la commande et son handler
+
+Une commande est un record qui porte le nom de l'intention.
+Elle a exactement un handler, qui tourne dans une transaction.
+
+[source,java]
+----
+package com.example.order.internal.application.command;
+
+public record PlaceOrderCommand(String customer, BigDecimal amount) implements Command<OrderId> {}
+----
+
+[source,java]
+----
+@Service
+class PlaceOrderHandler implements CommandHandler<PlaceOrderCommand, OrderId> {
+    private final OrderRepository orders;
+    private final DomainEventPublisher events;
+    private final Clock clock;
+
+    PlaceOrderHandler(OrderRepository orders, DomainEventPublisher events, Clock clock) {
+        this.orders = orders;
+        this.events = events;
+        this.clock = clock;
+    }
+
+    @Override
+    public OrderId handle(PlaceOrderCommand command) throws DomainException {
+        Order order = Order.place(command.customer(), command.amount(), clock);
+        orders.save(order);
+        events.publishEventsOf(order);
+        return order.getId();
+    }
+}
+----
+
+Le handler ne fait que coordonner : les règles sont dans l'agrégat.
+Quand le handler lève une `DomainException`, la transaction est annulée et le client reçoit une 400.
+
+TIP: Mettez le bean `Clock` dans le module `platform`, comme le fait l'exemple.
+Le domaine reçoit alors l'heure d'une valeur qu'il peut tester.
+
+== Étape 6 : le modèle de lecture et la requête
+
+Le côté lecture répond avec une vue, un simple record fait pour l'affichage.
+C'est aussi le contrat de recherche : seuls ses champs `@Queryable` peuvent être cherchés et triés.
+
+[source,java]
+----
+package com.example.order.internal.application.response;
+
+@QueryModel
+public record OrderView(
+        UUID id,
+        @Queryable String customer,
+        @Queryable BigDecimal amount,
+        Instant placedOn) {}
+----
+
+[source,java]
+----
+package com.example.order.internal.application.port;
+
+public interface OrderReadModel {
+    PagedResult<OrderView> search(@Nullable String filter, PageQuery pageQuery);
+}
+----
+
+[source,java]
+----
+package com.example.order.internal.application.query;
+
+public record SearchOrdersQuery(@Nullable String filter, PageQuery pageQuery)
+        implements Query<PagedResult<OrderView>> {}
+
+@Service
+class SearchOrdersHandler implements QueryHandler<SearchOrdersQuery, PagedResult<OrderView>> {
+    private final OrderReadModel readModel;
+
+    SearchOrdersHandler(OrderReadModel readModel) {
+        this.readModel = readModel;
+    }
+
+    @Override
+    public PagedResult<OrderView> handle(SearchOrdersQuery query) {
+        return readModel.search(query.filter(), query.pageQuery());
+    }
+}
+----
+
+== Étape 7 : les adaptateurs
+
+L'entité JPA est la table.
+Elle vit dans `persistence.entity` et son nom finit par `Entity`.
+
+[source,java]
+----
+@Entity
+@Table(name = "orders")
+public class OrderEntity {
+    @Id private UUID id;
+    private String customer;
+    private BigDecimal amount;
+    private Instant placedOn;
+    // constructors, getters...
+}
+
+public interface OrderJpaRepository extends JpaRepository<OrderEntity, UUID> {}
+----
+
+L'adaptateur de dépôt implémente le port du domaine :
+
+[source,java]
+----
+@SecondaryAdapter
+@Component
+class OrderRepositoryAdapter implements OrderRepository {
+    private final OrderJpaRepository repository;
+
+    OrderRepositoryAdapter(OrderJpaRepository repository) {
+        this.repository = repository;
+    }
+
+    @Override
+    public void save(Order order) {
+        repository.save(new OrderEntity(
+                order.getId().value(), order.getCustomer(), order.getAmount(), order.getPlacedOn()));
+    }
+
+    @Override
+    public Optional<Order> findById(OrderId id) {
+        return repository.findById(id.value())
+                .map(e -> Order.restore(new OrderId(e.getId()), e.getCustomer(), e.getAmount(), e.getPlacedOn()));
+    }
+}
+----
+
+L'adaptateur du modèle de lecture crée son `Searcher` une seule fois, au démarrage.
+Un champ `@Queryable` auquel la table ne sait pas répondre arrête l'application à ce moment-là.
+
+[source,java]
+----
+@SecondaryAdapter
+@Component
+class OrderReadModelAdapter implements OrderReadModel {
+    private final Searcher<OrderEntity> search;
+
+    OrderReadModelAdapter(OrderJpaRepository repository, JpaSearchFactory searches) {
+        this.search = searches.searcher(OrderView.class, repository, OrderEntity.class);
+    }
+
+    @Override
+    public PagedResult<OrderView> search(@Nullable String filter, PageQuery pageQuery) {
+        return search.search(filter, pageQuery)
+                .map(e -> new OrderView(e.getId(), e.getCustomer(), e.getAmount(), e.getPlacedOn()));
+    }
+}
+----
+
+== Étape 8 : le contrôleur
+
+Le contrôleur ne fait que transformer le HTTP en commandes et en requêtes.
+Barkous lit `PageQuery` depuis `?page=0&size=20&sort=amount,desc`.
+
+[source,java]
+----
+@PrimaryAdapter
+@RestController
+@RequestMapping("/api/v1/orders")
+public class OrderController {
+    private final CommandBus commands;
+    private final QueryBus queries;
+
+    public OrderController(CommandBus commands, QueryBus queries) {
+        this.commands = commands;
+        this.queries = queries;
+    }
+
+    @PostMapping
+    @PreAuthorize("hasRole('ORDER_ADMIN')")
+    public ResponseEntity<Void> place(@Valid @RequestBody PlaceOrderRequest request)
+            throws DomainException {
+        OrderId id = commands.dispatch(new PlaceOrderCommand(request.customer(), request.amount()));
+        return ResponseEntity.created(URI.create("/api/v1/orders/" + id.value())).build();
+    }
+
+    @GetMapping
+    public PagedResult<OrderView> search(
+            @RequestParam(name = "q", required = false) @Nullable String filter, PageQuery pageQuery)
+            throws DomainException {
+        return queries.ask(new SearchOrdersQuery(filter, pageQuery));
+    }
+}
+----
+
+== Étape 9 : essayer
+
+[source,shell]
+----
+curl -H "$AUTH" -H "Content-Type: application/json" \
+  -d '{"customer":"Ada","amount":42.50}' http://localhost:8080/api/v1/orders
+
+curl -H "$AUTH" "http://localhost:8080/api/v1/orders?q=amount:gte:10&sort=amount,desc"
+----
+
+Une requête fausse, comme `?q=placedOn:eq:2026` (champ non `@Queryable`), reçoit une 400 avec un `ErrorPayload`.
+Elle n'est jamais lue comme « pas de filtre ».
+
+== Étape 10 : tester
+
+* Testez l'agrégat en Java pur, sans Spring : `Order.place(...)` avec une `Clock` fixe.
+* Lancez l'`ArchitectureTest` et le `ModularityTest` de xref:getting-started.adoc#check-the-architecture[Installer Barkous] : ils contrôlent les anneaux, les noms et les frontières des modules.
+* Pour un test d'API avec un listener dans un autre module, attendez avec Awaitility, jamais avec `Thread.sleep`. Voir xref:events.adoc#test-a-listener[Tester un listener].
+
+== Et ensuite
+
+* Laisser un autre module réagir à `OrderPlacedEvent` : xref:events.adoc[Les événements du domaine].
+* Donner une API publique au module : xref:communication.adoc[Comment les modules se parlent].
+* Pour des données de référence avec peu de règles, sautez tout cela et utilisez le xref:crud.adoc[CRUD prêt à l'emploi].

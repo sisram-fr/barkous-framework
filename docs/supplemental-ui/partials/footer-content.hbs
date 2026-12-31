@@ -1,0 +1,12 @@
+<footer class="footer">
+{{#if (eq page.version 'en')}}
+  <p>{{site.keys.projectName}} documentation · source: <code>docs/</code> folder · code licensed under Apache 2.0, provided "as is", without warranty</p>
+  <p><a href="{{site.keys.repoUrl}}">GitHub</a> · <a href="{{site.keys.linkedinUrl}}">LinkedIn</a></p>
+{{else}}
+  <p>Documentation {{site.keys.projectName}} · source : dossier <code>docs/</code> · code sous licence Apache 2.0, fourni « tel quel », sans garantie</p>
+  <p><a href="{{site.keys.repoUrl}}">GitHub</a> · <a href="{{site.keys.linkedinUrl}}">LinkedIn</a></p>
+{{/if}}
+{{#if site.keys.signature}}
+  <p class="signature"><small>{{#if (eq page.version 'en')}}Made by{{else}}Créé par{{/if}}</small><b>s<span class="q">q</span>id<span class="ram">ram</span></b></p>
+{{/if}}
+</footer>

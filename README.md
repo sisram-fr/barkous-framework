@@ -1,6 +1,7 @@
 <a id="readme-top"></a>
 [![Quality gate][sonarqube-shield]][sonarqube-url]
 [![Build Status][jenkins-shield]][jenkins-url]
+[![License: Apache 2.0][license-shield]][license-url]
 
 <div align="center">
   <a href="https://github.com/sisram-fr/barkous-framework">
@@ -581,6 +582,16 @@ Ideas and fixes are welcome: open an issue, or fork the project and send a pull 
 the [pull request rules](#branches-and-pull-request-rules): a pull request to `develop`, a branch named `<type>/<description>`, tests for the
 new code, and the checklist of the pull request template.
 
+By contributing, you agree that your contribution is published under the Apache License 2.0.
+Every Java file starts with the licence line; `./gradlew spotlessApply` adds it to a new file.
+Adding or upgrading a library means updating [`THIRD-PARTY-LICENSES.md`](THIRD-PARTY-LICENSES.md).
+
+## License
+
+Barkous is an original work by Said LASRAM (sqidram), written from scratch. It is licensed under
+the [Apache License 2.0](LICENSE). See [`NOTICE.md`](NOTICE.md) and the licenses of the libraries
+it uses in [`THIRD-PARTY-LICENSES.md`](THIRD-PARTY-LICENSES.md).
+
 ## Contact
 
 Said LASRAM · [![LinkedIn][linkedin-shield]][linkedin-url]
@@ -593,6 +604,8 @@ Project: [github.com/sisram-fr/barkous-framework](https://github.com/sisram-fr/b
 [sonarqube-url]: https://sonarqube.sqidram.com/dashboard?id=com.sqidram.barkousframework%3Abarkous-framework
 [jenkins-shield]: https://jenkins.sqidram.com/buildStatus/icon?job=barkous-framework%2Fmain
 [jenkins-url]: https://jenkins.sqidram.com/job/barkous-framework/
+[license-shield]: https://img.shields.io/badge/License-Apache_2.0-blue.svg
+[license-url]: LICENSE
 [linkedin-shield]: https://img.shields.io/badge/-LinkedIn-black.svg?style=for-the-badge&logo=linkedin&colorB=555
 [linkedin-url]: https://linkedin.com/in/said-lasram
 [java]: https://img.shields.io/badge/Java&nbsp;25-DD0031?style=for-the-badge&logo=openjdk&logoColor=white

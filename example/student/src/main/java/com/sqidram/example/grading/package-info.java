@@ -1,3 +1,4 @@
+// Copyright (c) 2025-2026 sqidram. Licensed under the Apache License, Version 2.0 (see LICENSE).
 /**
  * Grading: the second core domain of the example. Teachers record grades; the report card of a term
  * is computed from them, weighted by the credits of each course.

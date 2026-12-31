@@ -9,4 +9,5 @@
 - [ ] The new code has tests (the build asks for 80% of the changed lines)
 - [ ] The architecture rules pass, with no rule turned off
 - [ ] `README.md` and `example/README.md` are updated when a behaviour or a rule changes
+- [ ] `THIRD-PARTY-LICENSES.md` is updated when a library is added, removed or upgraded
 - [ ] No secret, no real password, no internal URL

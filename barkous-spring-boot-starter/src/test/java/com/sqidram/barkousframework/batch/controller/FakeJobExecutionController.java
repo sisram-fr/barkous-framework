@@ -1,3 +1,4 @@
+// Copyright (c) 2025-2026 sqidram. Licensed under the Apache License, Version 2.0 (see LICENSE).
 package com.sqidram.barkousframework.batch.controller;
 
 import static com.sqidram.barkousframework.batch.controller.JobExecutionController.BATCH_CONTROLLER_URL;

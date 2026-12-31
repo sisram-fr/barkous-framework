@@ -25,6 +25,10 @@ Rules agreed with the maintainer. Read them before any change.
   plugins in `buildSrc`. Every version lives in the catalog.
 - Java 25 (toolchain), Spring Boot 4.2, Spring Cloud 2026.0, Spring Modulith 2.2.
 - Format with `./gradlew spotlessApply` (google-java-format 2.0.0, AOSP style).
+- Licence: Apache 2.0. Every Java file starts with the line
+  `// Copyright (c) 2025-2026 sqidram. Licensed under the Apache License, Version 2.0 (see LICENSE).`
+  Spotless writes it and refuses a file without it. Barkous is an original work (`NOTICE.md`).
+- A library added, removed or upgraded: update `THIRD-PARTY-LICENSES.md`.
 - Before saying "done": `./gradlew clean build --no-build-cache` must pass, and report the number
   of tests.
 

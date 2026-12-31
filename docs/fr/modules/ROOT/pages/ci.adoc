@@ -114,14 +114,50 @@ gitGraph
 * Le seul contrôle obligatoire est *CI gate*. Il attend tous les autres contrôles et échoue quand l'un d'eux échoue : un nouveau workflow devient donc obligatoire sans changer les règles.
 * Chaque commentaire de relecture doit être résolu. Fusionnez par squash ou rebase : l'historique reste linéaire.
 
-Les règles vivent dans `.github/rulesets/`, un fichier par branche.
+Les règles vivent dans `.github/rulesets/` : un fichier par branche, et `tags.json` pour les tags de release (`v*`), que seuls les mainteneurs peuvent créer et que personne ne peut déplacer ni supprimer.
 Importez-les une fois dans *Settings > Rules > Rulesets > New ruleset > Import a ruleset*, ou avec la CLI GitHub :
 
 [source,shell]
 ----
 gh api repos/sisram-fr/barkous-framework/rulesets --method POST --input .github/rulesets/develop.json
 gh api repos/sisram-fr/barkous-framework/rulesets --method POST --input .github/rulesets/main.json
+gh api repos/sisram-fr/barkous-framework/rulesets --method POST --input .github/rulesets/tags.json
 ----
+
+[#release]
+== Publier une release
+
+Le workflow `release.yml` publie les trois bibliothèques (`barkous-kernel`, `barkous-spring-boot-starter`, `barkous-archunit`) sur GitHub Packages quand un tag `v*` est poussé.
+
+[source,mermaid]
+.Une release
+----
+flowchart LR
+    T["Tag v0.1.0<br/>sur main"] --> C["Contrôle du tag<br/>main, gradle.properties,<br/>CHANGELOG.md"]
+    C --> B["Build et tests<br/>lecture seule"]
+    B --> P["Publication<br/>GitHub Packages,<br/>release GitHub"]
+----
+
+. Sur `develop`, dans une pull request : renommez `[Unreleased]` de `CHANGELOG.md` en `[0.1.0] - <date>`, et vérifiez que `version` de `gradle.properties` vaut `0.1.0-SNAPSHOT` (ou `0.1.0`).
+. Ouvrez la pull request de `develop` vers `main`, et fusionnez-la.
+. Taguez le commit de fusion de `main` et poussez le tag :
++
+[source,shell]
+----
+git switch main && git pull
+git tag -a v0.1.0 -m "Barkous 0.1.0"
+git push origin v0.1.0
+----
+. Sur `develop` : passez à la version suivante (`0.2.0-SNAPSHOT`), ouvrez une nouvelle section `[Unreleased]`, et mettez la nouvelle release dans `barkous-version` de `docs/antora-playbook.yml`.
+
+Le workflow refuse un tag qui n'est pas sur `main`, qui ne correspond pas à la version de `gradle.properties` (sans `-SNAPSHOT`), ou qui n'a pas de section dans `CHANGELOG.md`.
+Un tag avec un suffixe (`v0.2.0-rc.1`) donne une pré-release.
+
+Le job de build relance tous les tests et ne fait que lire.
+Un job séparé, le seul qui peut écrire, publie sur GitHub Packages et crée la release GitHub avec les jars, `SHA256SUMS` et une attestation de provenance.
+Vérifiez un jar téléchargé avec `gh attestation verify <jar> --repo sisram-fr/barkous-framework`.
+
+Le job de publication utilise l'environnement `release` : ajoutez un relecteur obligatoire dans *Settings > Environments* pour approuver chaque release à la main.
 
 == SonarQube
 

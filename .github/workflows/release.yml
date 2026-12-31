@@ -1,0 +1,159 @@
+# Release: publishes the libraries to GitHub Packages when a v* tag is pushed
+# (v0.1.0, or v0.2.0-rc.1 for a pre-release).
+# 1. The tag must be on main and match the version of gradle.properties (without -SNAPSHOT).
+#    CHANGELOG.md must have a "## [<version>]" section: it becomes the text of the release.
+# 2. The full build runs again, tests included. This job only reads.
+# 3. A separate job publishes the jars to GitHub Packages, then creates the GitHub release with
+#    the jars, SHA256SUMS and a build provenance attestation. Only this job may write.
+name: Release
+
+on:
+  push:
+    tags: ['v*']
+
+permissions:
+  contents: read
+
+concurrency:
+  group: release-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  check:
+    name: Check the tag
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    outputs:
+      version: ${{ steps.version.outputs.version }}
+      prerelease: ${{ steps.version.outputs.prerelease }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+
+      - name: Check the tag against main and gradle.properties
+        id: version
+        env:
+          TAG: ${{ github.ref_name }}
+        run: |
+          if ! [[ "$TAG" =~ ^v[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.]+)?$ ]]; then
+            echo "::error::Tag $TAG is not v<major>.<minor>.<patch>, with an optional -<pre-release>."
+            exit 1
+          fi
+          version="${TAG#v}"
+          base="${version%%-*}"
+          expected=$(grep '^version=' gradle.properties | cut -d= -f2- | tr -d '[:space:]')
+          expected="${expected%-SNAPSHOT}"
+          if [ "$base" != "$expected" ]; then
+            echo "::error::Tag $TAG does not match the version of gradle.properties ($expected): fix the tag or the version."
+            exit 1
+          fi
+          if ! git merge-base --is-ancestor "$GITHUB_SHA" origin/main; then
+            echo "::error::Tag $TAG is not on main: a release is tagged on main, after the pull request from develop."
+            exit 1
+          fi
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+          echo "base=$base" >> "$GITHUB_OUTPUT"
+          if [ "$version" != "$base" ]; then prerelease=true; else prerelease=false; fi
+          echo "prerelease=$prerelease" >> "$GITHUB_OUTPUT"
+
+      - name: Release notes from CHANGELOG.md
+        env:
+          BASE: ${{ steps.version.outputs.base }}
+        run: bash .github/scripts/release_notes.sh "$BASE" > release_notes.md
+
+      - name: Keep the release notes
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: release-notes
+          path: release_notes.md
+          if-no-files-found: error
+
+  build:
+    name: Build and tests
+    needs: check
+    runs-on: ubuntu-24.04
+    # Testcontainers starts MongoDB, Elasticsearch, Neo4j, Cassandra and Redis
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
+        with:
+          distribution: temurin
+          java-version: 25
+      - uses: gradle/actions/setup-gradle@e8fca55a592a1b6a1217db26eec54c8faaf5aceb # v6.5.0
+        with:
+          cache-read-only: true
+
+      - name: Build
+        env:
+          VERSION: ${{ needs.check.outputs.version }}
+        run: ./gradlew build --no-build-cache -Pversion="$VERSION"
+
+  publish:
+    name: Publish the release
+    needs: [check, build]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    environment: release
+    permissions:
+      contents: write       # create the release
+      packages: write       # publish to GitHub Packages
+      id-token: write       # sign the attestation
+      attestations: write   # store the attestation
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
+        with:
+          distribution: temurin
+          java-version: 25
+      - uses: gradle/actions/setup-gradle@e8fca55a592a1b6a1217db26eec54c8faaf5aceb # v6.5.0
+        with:
+          cache-read-only: true
+
+      # The tests passed in the build job: this job only builds the jars and sends them.
+      - name: Publish to GitHub Packages
+        env:
+          VERSION: ${{ needs.check.outputs.version }}
+          ORG_GRADLE_PROJECT_GitHubPackagesUsername: ${{ github.actor }}
+          ORG_GRADLE_PROJECT_GitHubPackagesPassword: ${{ secrets.GITHUB_TOKEN }}
+        run: ./gradlew publish --no-build-cache -Pversion="$VERSION"
+
+      - name: Files of the release
+        env:
+          VERSION: ${{ needs.check.outputs.version }}
+        run: |
+          mkdir release
+          cp barkous-*/build/libs/*-"$VERSION"*.jar release/
+          cp LICENSE NOTICE.md THIRD-PARTY-LICENSES.md release/
+          # Users check a download with: sha256sum -c SHA256SUMS --ignore-missing
+          (cd release && sha256sum -- *.jar > SHA256SUMS)
+          ls -l release
+
+      # Proof that the jars come from this workflow and this commit:
+      # gh attestation verify <file> --repo sisram-fr/barkous-framework
+      - name: Build provenance attestation
+        uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
+        with:
+          subject-path: release/*.jar
+
+      - name: Release notes
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: release-notes
+
+      - name: Create the GitHub release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ github.ref_name }}
+          PRERELEASE: ${{ needs.check.outputs.prerelease }}
+        run: |
+          flags=()
+          if [ "$PRERELEASE" = true ]; then flags+=(--prerelease); fi
+          gh release create "$TAG" release/* --verify-tag --title "$TAG" \
+            --notes-file release_notes.md "${flags[@]}"

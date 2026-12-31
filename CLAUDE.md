@@ -110,8 +110,10 @@ relations.
 
 - Workflows: `build.yml` (format, tests, coverage of the new code, Semgrep, SonarQube on pushes to
   `develop` only, quality report),
-  `secrets.yml` (gitleaks on new commits), `docs.yml` (Antora site), `ci-gate.yml`, `security.yml` (every Monday: whole
-  history, full Semgrep, OWASP). Shared jobs are reusable workflows named `_*.yml`.
+  `secrets.yml` (gitleaks on new commits), `docs.yml` (Antora site), `ci-gate.yml`, `security.yml`
+  (every Monday: whole history, full Semgrep, OWASP), `release.yml` (a `v*` tag on `main`:
+  build, then GitHub Packages and the GitHub release). Shared jobs are reusable workflows named
+  `_*.yml`.
 - No CodeQL (no license). SARIF upload and dependency review only run when the repository is
   public.
 - The build job runs Testcontainers (MongoDB, Elasticsearch, Neo4j, Cassandra, Redis): Docker is
@@ -126,8 +128,12 @@ relations.
 - `develop` is the default branch. Never push to `develop` or `main`: work on a branch named
   `<type>/<description>` in lower case (`feat`, `fix`, `hotfix`, `chore`, `docs`, `refactor`,
   `test`, `perf`, `ci`, `build`, `release`), and open a pull request to `develop`.
-- A release is a pull request from `develop` to `main`.
+- A release is a pull request from `develop` to `main`, then a `v<version>` tag on `main`. The tag
+  matches `version` of `gradle.properties` (without `-SNAPSHOT`), and `CHANGELOG.md` has its
+  section. Steps: page `ci.adoc`, section `release`. Never push a tag without the maintainer.
 - The rulesets of `develop` and `main` (`.github/rulesets/`) require the **CI gate** check only.
+  `tags.json` protects the `v*` tags: only the maintainers create them, nobody moves them.
+- `CHANGELOG.md`: a change that users can see gets a line under `[Unreleased]`.
 - Fill the checklist of `.github/pull_request_template.md`.
 
 ## Documentation

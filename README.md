@@ -21,6 +21,18 @@ is broken.
 ## Quick start
 
 ```kotlin
+repositories {
+    mavenCentral()
+    // GitHub Packages asks for a token with read:packages, even for a public package
+    maven {
+        url = uri("https://maven.pkg.github.com/sisram-fr/barkous-framework")
+        credentials {
+            username = providers.gradleProperty("gpr.user").orNull ?: System.getenv("GITHUB_ACTOR")
+            password = providers.gradleProperty("gpr.key").orNull ?: System.getenv("GITHUB_TOKEN")
+        }
+    }
+}
+
 dependencies {
     val barkous = "com.sqidram.barkousframework:barkous-spring-boot-starter:<version>"
     implementation(barkous) { capabilities { requireFeature("web") } }

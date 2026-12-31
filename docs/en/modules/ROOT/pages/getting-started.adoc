@@ -12,8 +12,19 @@ At the end, your application has the command and query buses, the features you c
 
 == Get the libraries
 
-Barkous is not on Maven Central yet.
-Build it once and install it in your local Maven repository:
+Each release of Barkous is published to GitHub Packages, in the Maven repository
+`https://maven.pkg.github.com/sisram-fr/barkous-framework`.
+The versions are listed on the https://github.com/sisram-fr/barkous-framework/releases[releases page].
+
+GitHub Packages asks for a token, even to download a public package.
+Create a personal access token (classic) with the `read:packages` scope only, and keep it out of your project:
+
+* Gradle: in `~/.gradle/gradle.properties`, as `gpr.user` (your GitHub user name) and `gpr.key` (the token).
+* Maven: in `~/.m2/settings.xml`, as a `<server>` with the id `github`.
+
+In a GitHub Actions workflow, `GITHUB_TOKEN` is enough when the job has `packages: read`.
+
+To try a version that is not released yet, build Barkous and install it in your local Maven repository, then add `mavenLocal()` to the repositories of your application:
 
 [source,shell]
 ----
@@ -21,8 +32,6 @@ git clone https://github.com/sisram-fr/barkous-framework.git
 cd barkous-framework
 ./gradlew publishToMavenLocal
 ----
-
-Then add `mavenLocal()` to the repositories of your application.
 
 == Add the starter
 
@@ -35,7 +44,13 @@ A feature brings its Spring Boot starter with it:
 ----
 repositories {
     mavenCentral()
-    mavenLocal()
+    maven {
+        url = uri("https://maven.pkg.github.com/sisram-fr/barkous-framework")
+        credentials {
+            username = providers.gradleProperty("gpr.user").orNull ?: System.getenv("GITHUB_ACTOR")
+            password = providers.gradleProperty("gpr.key").orNull ?: System.getenv("GITHUB_TOKEN")
+        }
+    }
 }
 
 dependencies {
@@ -54,6 +69,20 @@ dependencies {
 
 The libraries of each feature are optional dependencies of the starter.
 Add the starter, then the Spring Boot starters of the features you use: Barkous switches on what it finds.
+
+Declare the repository; its id matches the `<server>` of your `settings.xml`:
+
+[source,xml]
+----
+<repositories>
+  <repository>
+    <id>github</id>
+    <url>https://maven.pkg.github.com/sisram-fr/barkous-framework</url>
+  </repository>
+</repositories>
+----
+
+Then add the dependencies:
 
 [source,xml,subs=attributes+]
 ----

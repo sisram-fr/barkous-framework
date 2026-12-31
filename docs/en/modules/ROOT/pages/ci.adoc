@@ -114,14 +114,50 @@ gitGraph
 * The only required check is *CI gate*. It waits for all the other checks and fails when one of them fails, so a new workflow is required without changing the rules.
 * Every review comment must be resolved. Merge with squash or rebase: the history stays linear.
 
-The rules live in `.github/rulesets/`, one file per branch.
+The rules live in `.github/rulesets/`: one file per branch, and `tags.json` for the release tags (`v*`), that only the maintainers may create and that nobody may move or delete.
 Import them once in *Settings > Rules > Rulesets > New ruleset > Import a ruleset*, or with the GitHub CLI:
 
 [source,shell]
 ----
 gh api repos/sisram-fr/barkous-framework/rulesets --method POST --input .github/rulesets/develop.json
 gh api repos/sisram-fr/barkous-framework/rulesets --method POST --input .github/rulesets/main.json
+gh api repos/sisram-fr/barkous-framework/rulesets --method POST --input .github/rulesets/tags.json
 ----
+
+[#release]
+== Publish a release
+
+The `release.yml` workflow publishes the three libraries (`barkous-kernel`, `barkous-spring-boot-starter`, `barkous-archunit`) to GitHub Packages when a `v*` tag is pushed.
+
+[source,mermaid]
+.A release
+----
+flowchart LR
+    T["Tag v0.1.0<br/>on main"] --> C["Check the tag<br/>main, gradle.properties,<br/>CHANGELOG.md"]
+    C --> B["Build and tests<br/>read only"]
+    B --> P["Publish<br/>GitHub Packages,<br/>GitHub release"]
+----
+
+. On `develop`, in a pull request: rename `[Unreleased]` in `CHANGELOG.md` to `[0.1.0] - <date>`, and check that `version` in `gradle.properties` is `0.1.0-SNAPSHOT` (or `0.1.0`).
+. Open the pull request from `develop` to `main`, and merge it.
+. Tag the merge commit of `main` and push the tag:
++
+[source,shell]
+----
+git switch main && git pull
+git tag -a v0.1.0 -m "Barkous 0.1.0"
+git push origin v0.1.0
+----
+. On `develop`: set the next version (`0.2.0-SNAPSHOT`), open a new `[Unreleased]` section, and set `barkous-version` in `docs/antora-playbook.yml` to the new release.
+
+The workflow refuses a tag that is not on `main`, that does not match the version of `gradle.properties` (without `-SNAPSHOT`), or that has no section in `CHANGELOG.md`.
+A tag with a suffix (`v0.2.0-rc.1`) makes a pre-release.
+
+The build job runs every test again and only reads.
+A separate job, the only one that may write, publishes to GitHub Packages and creates the GitHub release with the jars, `SHA256SUMS` and a build provenance attestation.
+Check a downloaded jar with `gh attestation verify <jar> --repo sisram-fr/barkous-framework`.
+
+The publish job uses the `release` environment: add a required reviewer in *Settings > Environments* to approve each release by hand.
 
 == SonarQube
 

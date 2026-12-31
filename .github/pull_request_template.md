@@ -10,4 +10,5 @@
 - [ ] The architecture rules pass, with no rule turned off
 - [ ] The docs (`docs/en` and `docs/fr`) and `example/README.md` are updated when a behaviour or a rule changes
 - [ ] `THIRD-PARTY-LICENSES.md` is updated when a library is added, removed or upgraded
+- [ ] `CHANGELOG.md` has a line under `[Unreleased]` when users can see the change
 - [ ] No secret, no real password, no internal URL

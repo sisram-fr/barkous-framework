@@ -30,8 +30,8 @@ dependencyCheck {
     analyzers {
         // .NET and JavaScript are not used; OSS Index now needs an account
         assemblyEnabled = false
-        nodeAuditEnabled = false
-        ossIndexEnabled = false
+        nodeAudit { enabled = false }
+        ossIndex { enabled = false }
         retirejs { enabled = false }
     }
 }

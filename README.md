@@ -567,7 +567,7 @@ Locally:
 
 ```sh
 gitleaks git . --config .gitleaks.toml
-pipx install semgrep==1.185.0
+pipx install semgrep==1.190.0
 semgrep scan --config p/default --config p/java --config p/findsecbugs --config p/secrets \
   --config p/owasp-top-ten --metrics=off
 NVD_API_KEY=... ./gradlew dependencyCheckAggregate --no-configuration-cache --no-parallel   # report in build/reports/dependency-check

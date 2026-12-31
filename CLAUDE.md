@@ -21,7 +21,7 @@ Rules agreed with the maintainer. Read them before any change.
 
 ## Build
 
-- Gradle 9.9.2 with the Kotlin DSL, a version catalog (`gradle/libs.versions.toml`) and convention
+- Gradle 9.9.4 with the Kotlin DSL, a version catalog (`gradle/libs.versions.toml`) and convention
   plugins in `buildSrc`. Every version lives in the catalog.
 - Java 25 (toolchain), Spring Boot 4.2, Spring Cloud 2026.0, Spring Modulith 2.2.
 - Format with `./gradlew spotlessApply` (google-java-format 2.0.0, AOSP style).

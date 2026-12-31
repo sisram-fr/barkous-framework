@@ -1,0 +1,107 @@
+= Barkous Framework
+:navtitle: Home
+:description: A Spring Boot base for business applications built with DDD, hexagonal architecture and CQRS.
+
+image::barkous-framework-logo.png[Barkous logo,160,160,role=right]
+
+*Barkous* is a base for Spring Boot business applications.
+It gives you the building blocks of Domain-Driven Design (DDD), commands and queries (CQRS), and ready-made technical features.
+It also checks your architecture on every build, so the design stays clean as the code grows.
+
+Barkous follows the https://herbertograca.com/2017/11/16/explicit-architecture-01-ddd-hexagonal-onion-clean-cqrs-how-i-put-it-all-together/[Explicit Architecture] of Herberto Graça: DDD, hexagonal architecture (ports and adapters), onion rings and CQRS, put together.
+
+[TIP]
+====
+New to Barkous? Read xref:getting-started.adoc[Install Barkous], then follow xref:first-module.adoc[Build your first module].
+The xref:example.adoc[school example] shows a complete application.
+====
+
+== What you get
+
+[cols="1,3"]
+|===
+|Building block |What it does
+
+|*DDD types*
+|Aggregate roots that record events, typed identifiers, value objects, domain services and repository ports. They stay plain Java: your domain never imports Spring.
+
+|*CQRS*
+|A `CommandBus` and a `QueryBus` send each message to its only handler, in a transaction (read-only for a query).
+
+|*Architecture checks*
+|ArchUnit rules and a Spring Modulith strategy. They fail the build when a ring, a module or a name breaks the rules.
+
+|*Ready-made features*
+|REST errors, paging, safe search on six kinds of storage, security with any OpenID Connect provider, REST clients and batches. Each feature switches on by itself.
+
+|*Ready-made CRUD*
+|A service and a REST controller for reference data, the simple parts of an application.
+|===
+
+== How it looks
+
+A controller turns HTTP into a command.
+The handler lets the domain decide, saves the result and publishes the events.
+Other modules react after the commit.
+
+[source,mermaid]
+.A command, from the controller to the other modules
+----
+flowchart LR
+    C["Controller<br/>(infrastructure)"] -->|"CommandBus"| H["Handler<br/>(application)"]
+    H --> D["Aggregate and domain service<br/>(domain, plain Java)"]
+    H --> R["Repository port<br/>(domain)"]
+    A["JPA adapter<br/>(infrastructure)"] -.->|implements| R
+    H -->|"events, after the commit"| L["Listener<br/>(another module)"]
+----
+
+[source,java]
+----
+@PostMapping
+@PreAuthorize("hasRole('STUDENT_ADMIN')")
+public ResponseEntity<EnrolledStudent> enroll(@Valid @RequestBody EnrollStudentRequest request)
+        throws DomainException {
+    StudentId id = commands.dispatch(new EnrollStudentCommand(request.name(), request.email()));
+    return ResponseEntity.created(URI.create("/api/v1/students/" + id))
+            .body(new EnrolledStudent(id.value()));
+}
+----
+
+== The modules of Barkous
+
+[cols="1,3"]
+|===
+|Module |What it contains
+
+|`barkous-kernel`
+|Plain Java, no Spring. DDD and CQRS types, paging, search, errors, security ports. Your domain depends only on this module.
+
+|`barkous-spring-boot-starter`
+|The Spring side: one auto-configuration per feature. No `@ComponentScan` is needed.
+
+|`barkous-archunit`
+|The architecture rules (`BarkousArchitectureRules`) and the Spring Modulith strategy (`BarkousModuleDetectionStrategy`), for your tests.
+
+|`example/student`
+|The reference application: students, courses, grades and report cards.
+|===
+
+== Versions
+
+Barkous {barkous-version} runs on Java {java-version}, Spring Boot {spring-boot-version}, Spring Cloud {spring-cloud-version} and Spring Modulith {spring-modulith-version}.
+It is built with Gradle {gradle-version}.
+
+== Where to go next
+
+* xref:concepts.adoc[Explicit Architecture]: the ideas behind Barkous.
+* xref:modules.adoc[Business modules] and xref:communication.adoc[How modules talk]: how to cut an application.
+* xref:search.adoc[Safe search]: let clients filter and sort, without risk.
+* xref:security.adoc[Security]: on by default, with any identity provider.
+* xref:configuration.adoc[Configuration properties]: every `barkous.*` setting.
+
+== About
+
+Barkous is an original work by Said LASRAM (https://github.com/sisram-fr[sqidram]), written from scratch.
+It is free and open source, under the xref:license.adoc[Apache License 2.0].
+
+Find the code on {repo-url}[GitHub] and the author on {linkedin-url}[LinkedIn].

@@ -1,0 +1,43 @@
+= Contributing
+:description: How to report a bug, propose a change and send a pull request.
+
+Contributions are welcome: bug reports, ideas, code, documentation, translations.
+
+== Report a bug or ask for a feature
+
+Open an issue on {issues-url}[GitHub].
+For a bug, give the version of Barkous, the smallest code that shows it, what you expected, and what happened.
+
+WARNING: Never report a security problem in a public issue.
+Use the private security advisories of the GitHub repository.
+
+== Send a change
+
+. Fork the repository and create a branch from `develop`, named `<type>/<description>` in lower case (`fix/search-limit`, `docs/batch-page`).
+. Make the change, with its tests.
+. Run `./gradlew spotlessApply`, then `./gradlew clean build --no-build-cache`.
+. Open a pull request to `develop` and fill the checklist of the template.
+
+The CI must be green before a merge.
+See xref:ci.adoc[Continuous integration].
+
+== The rules of the code
+
+* Code, comments, javadoc and commit messages are in easy English: short sentences, common words, one idea per sentence.
+* Every new package gets a `package-info.java` with a one-line doc and `@NullMarked`.
+* Every architecture rule has a test with good and bad fixtures, and is proven by fault injection in the example.
+* The domain is tested in plain Java, without Spring.
+* A search backend passes `SearchBackendContract` on a real server.
+* Listeners run in another thread: API tests wait with Awaitility, never with `Thread.sleep`.
+* Never put a secret, a real password or an internal URL in the code: the repository is public.
+
+== The documentation
+
+A visible change also changes the documentation, in English *and* in French.
+See xref:documentation.adoc[This documentation].
+
+== Licence of contributions
+
+By contributing, you agree that your contribution is published under the xref:license.adoc[Apache License 2.0].
+Every Java file starts with the licence line; `./gradlew spotlessApply` adds it to a new file.
+Adding or upgrading a library means updating `THIRD-PARTY-LICENSES.md`.

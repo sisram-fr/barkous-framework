@@ -1,0 +1,99 @@
+= Explicit Architecture
+:description: The ideas behind Barkous: DDD, hexagonal architecture, onion rings and CQRS.
+
+Barkous puts four well-known ideas together, as the https://herbertograca.com/2017/11/16/explicit-architecture-01-ddd-hexagonal-onion-clean-cqrs-how-i-put-it-all-together/[Explicit Architecture] of Herberto Graça does.
+This page explains each idea in a few words, and what Barkous does with it.
+
+== Domain-Driven Design (DDD)
+
+The code speaks the language of the business.
+A *module* holds one part of the business, with its own words and rules (a bounded context).
+Inside, the business is written with a few building blocks:
+
+[cols="1,3"]
+|===
+|Block |Role
+
+|Aggregate
+|A group of objects changed together, with one root. It protects its rules: its state changes only through business methods. Example: `Student`.
+
+|Typed identifier
+|The id of an aggregate, in its own type (`StudentId`), so ids cannot be mixed up.
+
+|Value object
+|A value without identity, checked when created and never changed. Example: `Email`, `Grade`.
+
+|Domain event
+|A fact that happened, named in the past tense. Example: `StudentEnrolledEvent`.
+
+|Domain service
+|A rule that does not fit in one aggregate. Example: "one email, one student" needs all the students.
+
+|Repository
+|A port of the domain to save and find aggregates. The infrastructure implements it.
+|===
+
+Barkous gives you these types in the plain Java kernel; see xref:domain.adoc[The domain].
+
+== Hexagonal architecture: ports and adapters
+
+The application is a hexagon.
+The business sits in the middle and talks to the outside through *ports* (interfaces).
+*Adapters* plug the outside into these ports.
+
+* A *primary adapter* drives the application: a REST controller, a batch, a listener. It is marked `@PrimaryAdapter`.
+* A *secondary adapter* is driven by the application: a database, a search engine, a remote API. It is marked `@SecondaryAdapter`.
+
+A primary adapter never calls a secondary adapter directly: it goes through the application.
+The Barkous rules check it.
+
+== Onion rings
+
+The code is cut into rings.
+Dependencies only point inward:
+
+[source,mermaid]
+.The three rings
+----
+flowchart LR
+    I["Infrastructure ring<br/>controllers, entities, adapters"] --> A["Application ring<br/>commands, queries, handlers, listeners, ports"]
+    A --> D["Domain ring<br/>aggregates, value objects, events,<br/>domain services, repository ports"]
+    I --> D
+----
+
+* The *domain ring* is plain Java: only Java, the Barkous kernel and the jMolecules annotations. No Spring, no JPA, no Jackson.
+* The *application ring* holds the use cases. It uses no infrastructure library.
+* The *infrastructure ring* holds everything technical.
+
+You mark the rings with the jMolecules annotations `@DomainRing`, `@ApplicationRing` and `@InfrastructureRing` in `package-info.java`.
+
+== CQRS
+
+*Command and Query Responsibility Segregation* splits writes and reads:
+
+* a *command* changes the state and returns little (an id, nothing);
+* a *query* reads data and changes nothing. It returns read models (views), not aggregates.
+
+In Barkous, a controller sends a command to the `CommandBus` and a query to the `QueryBus`.
+Each message has exactly one handler.
+The bus opens the transaction: read-write for a command, read-only for a query.
+See xref:cqrs.adoc[Commands and queries].
+
+The read side may even live in another storage than the write side.
+The `directory` module of the example keeps its read model in Elasticsearch, fed by events.
+
+== A modular monolith
+
+One application holds several business modules.
+Each module is one package, with a public part and a hidden part.
+Modules talk through events, a public API, or a reversed port, and never form a cycle.
+https://spring.io/projects/spring-modulith[Spring Modulith] and the Barkous strategy check it.
+See xref:modules.adoc[Business modules].
+
+A module built this way can later leave the monolith and become a service, because its boundaries are already clean.
+
+== Why the build checks it
+
+Rules written in a wiki are forgotten.
+Barkous writes them as tests: xref:architecture-checks.adoc[ArchUnit rules and Spring Modulith].
+A mistake fails the build with a clear message, before review.

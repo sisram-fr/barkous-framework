@@ -1,0 +1,99 @@
+= L'Explicit Architecture
+:description: Les idées derrière Barkous : le DDD, l'architecture hexagonale, les anneaux de l'oignon et le CQRS.
+
+Barkous réunit quatre idées connues, comme le fait l'https://herbertograca.com/2017/11/16/explicit-architecture-01-ddd-hexagonal-onion-clean-cqrs-how-i-put-it-all-together/[Explicit Architecture] d'Herberto Graça.
+Cette page explique chaque idée en quelques mots, et ce que Barkous en fait.
+
+== Le Domain-Driven Design (DDD)
+
+Le code parle la langue du métier.
+Un *module* contient une partie du métier, avec ses propres mots et ses propres règles (un contexte borné).
+À l'intérieur, le métier s'écrit avec quelques briques :
+
+[cols="1,3"]
+|===
+|Brique |Rôle
+
+|Agrégat
+|Un groupe d'objets modifiés ensemble, avec une racine. Il protège ses règles : son état ne change que par des méthodes métier. Exemple : `Student`.
+
+|Identifiant typé
+|L'identifiant d'un agrégat, dans son propre type (`StudentId`), pour ne jamais confondre deux identifiants.
+
+|Objet valeur
+|Une valeur sans identité, contrôlée à sa création et jamais modifiée. Exemples : `Email`, `Grade`.
+
+|Événement du domaine
+|Un fait qui s'est produit, nommé au passé. Exemple : `StudentEnrolledEvent`.
+
+|Service du domaine
+|Une règle qui ne tient pas dans un seul agrégat. Exemple : « un email, un étudiant » a besoin de tous les étudiants.
+
+|Dépôt (repository)
+|Un port du domaine pour enregistrer et retrouver les agrégats. L'infrastructure l'implémente.
+|===
+
+Barkous fournit ces types dans le noyau en Java pur ; voir xref:domain.adoc[Le domaine].
+
+== L'architecture hexagonale : ports et adaptateurs
+
+L'application est un hexagone.
+Le métier est au centre et parle à l'extérieur par des *ports* (des interfaces).
+Des *adaptateurs* branchent l'extérieur sur ces ports.
+
+* Un *adaptateur primaire* pilote l'application : un contrôleur REST, un batch, un listener. Il est marqué `@PrimaryAdapter`.
+* Un *adaptateur secondaire* est piloté par l'application : une base de données, un moteur de recherche, une API distante. Il est marqué `@SecondaryAdapter`.
+
+Un adaptateur primaire n'appelle jamais directement un adaptateur secondaire : il passe par l'application.
+Les règles de Barkous le contrôlent.
+
+== Les anneaux de l'oignon
+
+Le code est découpé en anneaux.
+Les dépendances ne pointent que vers l'intérieur :
+
+[source,mermaid]
+.Les trois anneaux
+----
+flowchart LR
+    I["Anneau infrastructure<br/>contrôleurs, entités, adaptateurs"] --> A["Anneau application<br/>commandes, requêtes, handlers, listeners, ports"]
+    A --> D["Anneau domaine<br/>agrégats, objets valeur, événements,<br/>services du domaine, ports de dépôt"]
+    I --> D
+----
+
+* L'*anneau domaine* est du Java pur : seulement Java, le noyau Barkous et les annotations jMolecules. Pas de Spring, pas de JPA, pas de Jackson.
+* L'*anneau application* contient les cas d'usage. Il n'utilise aucune bibliothèque d'infrastructure.
+* L'*anneau infrastructure* contient tout ce qui est technique.
+
+On marque les anneaux avec les annotations jMolecules `@DomainRing`, `@ApplicationRing` et `@InfrastructureRing`, dans `package-info.java`.
+
+== Le CQRS
+
+*Command and Query Responsibility Segregation* sépare les écritures et les lectures :
+
+* une *commande* change l'état et renvoie peu de chose (un identifiant, ou rien) ;
+* une *requête* lit des données et ne change rien. Elle renvoie des modèles de lecture (des vues), pas des agrégats.
+
+Dans Barkous, un contrôleur envoie une commande au `CommandBus` et une requête au `QueryBus`.
+Chaque message a exactement un handler.
+Le bus ouvre la transaction : en lecture et écriture pour une commande, en lecture seule pour une requête.
+Voir xref:cqrs.adoc[Commandes et requêtes].
+
+Le côté lecture peut même vivre dans un autre stockage que le côté écriture.
+Le module `directory` de l'exemple garde son modèle de lecture dans Elasticsearch, alimenté par des événements.
+
+== Un monolithe modulaire
+
+Une seule application contient plusieurs modules métier.
+Chaque module est un package, avec une partie publique et une partie cachée.
+Les modules se parlent par des événements, par une API publique ou par un port inversé, et ne forment jamais de cycle.
+https://spring.io/projects/spring-modulith[Spring Modulith] et la stratégie de Barkous le contrôlent.
+Voir xref:modules.adoc[Les modules métier].
+
+Un module construit ainsi peut plus tard sortir du monolithe et devenir un service, car ses frontières sont déjà propres.
+
+== Pourquoi le build le contrôle
+
+Les règles écrites dans un wiki s'oublient.
+Barkous les écrit sous forme de tests : xref:architecture-checks.adoc[des règles ArchUnit et Spring Modulith].
+Une erreur fait échouer le build avec un message clair, avant la relecture.

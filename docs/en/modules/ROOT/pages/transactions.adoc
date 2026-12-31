@@ -1,0 +1,77 @@
+= Transactions and sessions
+:description: Every read and write runs in a transaction; open-in-view is off.
+
+In Barkous, every read and every write runs in a transaction, opened by the bus or by the CRUD service.
+The transaction closes before the controller maps the result.
+So the controller and Jackson never run SQL.
+
+== Open-in-view is off
+
+Spring Boot turns on `spring.jpa.open-in-view` by default.
+It keeps the database session open until the HTTP answer is written, so a lazy relation can still be loaded in the controller or by Jackson.
+Barkous turns it off, because it:
+
+* runs hidden SQL queries outside any transaction, often one per row (the N+1 problem);
+* keeps a pooled connection for the whole request, even during a slow remote call;
+* hides code that only works by chance.
+
+[source,mermaid]
+.Where the transaction starts and ends
+----
+sequenceDiagram
+    participant C as Controller
+    participant B as Bus or CRUD service
+    participant DB as Database
+
+    C->>B: command, query or CRUD call
+    Note over B,DB: transaction open
+    B->>DB: SQL
+    DB-->>B: rows
+    Note over B,DB: transaction closed
+    B-->>C: view or entity (detached)
+    C->>C: map to JSON, no SQL here
+----
+
+An application can still set `spring.jpa.open-in-view: true`, but it should not need it.
+The example has a test that fails if the open-in-view interceptor is there.
+
+== Commands and queries
+
+* The `CommandBus` opens a read-write transaction; the `QueryBus` a read-only one.
+* A `DomainException` or any runtime exception rolls the transaction back.
+* The read model returns views (records), not JPA entities: nothing lazy can leak.
+* A handler needs no `@Transactional`.
+
+== Ready-made CRUD
+
+`JpaCrudService` opens the transaction itself, read-only for the reads.
+The entity leaves the service detached:
+
+* A lazy relation read by the mapper must be loaded first.
+  List it in `fetchedRelations()`, and add `@BatchSize` on it so a page loads it in one query, not one query per row:
++
+[source,java]
+----
+@Override
+protected Set<String> fetchedRelations() {
+    return Set.of("topics");
+}
+----
++
+A lazy relation that is not listed fails with `LazyInitializationException` (a 500).
+* `PUT` and `PATCH` save a detached entity in a new transaction (JPA `merge`).
+  `PATCH` reads it first, in another transaction: add a `@Version` field to refuse a change made by someone else in between.
+
+== Events and transactions
+
+* An event is stored in the `event_publication` table in the same transaction as the change.
+* `@ApplicationModuleListener` runs after the commit, in a transaction of its own.
+* A storage outside the database (a search engine) is never in the transaction: the event registry keeps the event until the listener has written it.
+
+See xref:events.adoc[Domain events].
+
+== Database errors
+
+A violated unique key or foreign key is answered with a 400 and an `ErrorPayload`, not a 500.
+The answer says whether a unique key or a foreign key was violated, with the constraint name when it follows the `uk_...` or `fk_...` form.
+The full database message stays in the logs.

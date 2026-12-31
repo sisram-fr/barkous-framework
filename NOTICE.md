@@ -16,7 +16,10 @@ Barkous follows public design methods: Domain-Driven Design, hexagonal and onion
 CQRS. It implements them with its own code, on top of the libraries listed below.
 
 The only files of this repository that come from another project are the Gradle wrapper files
-(`gradlew`, `gradlew.bat`, `gradle/wrapper/`), under the Apache License 2.0.
+(`gradlew`, `gradlew.bat`, `gradle/wrapper/`), under the Apache License 2.0, and two files of the
+documentation site: the Mermaid script (`docs/supplemental-ui/js/vendor/mermaid.min.js`, MIT) and
+the Plus Jakarta Sans font (`docs/supplemental-ui/font/`, SIL Open Font License 1.1). They are
+listed in `THIRD-PARTY-LICENSES.md` and are not in the jars.
 
 ## Third-party components
 

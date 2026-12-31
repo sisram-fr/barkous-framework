@@ -1,0 +1,54 @@
+= Licence
+:description: Barkous est une œuvre originale, libre et open source sous licence Apache 2.0.
+
+== Une œuvre originale
+
+Barkous est une œuvre originale de Said LASRAM (https://github.com/sisram-fr[sqidram]), écrite à partir de zéro depuis avril 2025.
+Ce n'est ni un fork, ni un travail dérivé d'un autre projet.
+
+== La licence Apache 2.0
+
+Barkous est sous {repo-blob}/LICENSE[licence Apache, version 2.0].
+En bref, vous pouvez :
+
+* l'utiliser dans tout projet, open source ou non, gratuitement ;
+* le modifier et partager vos changements ;
+* le livrer dans vos propres produits.
+
+Vous devez garder les mentions de copyright et de licence, et dire ce que vous avez changé.
+Le logiciel est fourni « tel quel », sans garantie.
+
+Chaque fichier Java commence par cette ligne :
+
+[source,java]
+----
+// Copyright (c) 2025-2026 sqidram. Licensed under the Apache License, Version 2.0 (see LICENSE).
+----
+
+== Les fichiers de la licence
+
+[cols="1,3"]
+|===
+|Fichier |Contenu
+
+|{repo-blob}/LICENSE[`LICENSE`]
+|le texte complet de la licence Apache 2.0
+
+|{repo-blob}/NOTICE.md[`NOTICE.md`]
+|le copyright, la déclaration d'œuvre originale et les marques
+
+|{repo-blob}/THIRD-PARTY-LICENSES.md[`THIRD-PARTY-LICENSES.md`]
+|les licences des bibliothèques qu'utilise Barkous, et des fichiers de ce site de documentation
+|===
+
+Chaque JAR publié contient `LICENSE` et `NOTICE.md` dans `META-INF`, et son POM déclare la licence.
+
+== Les marques
+
+Spring, Spring Boot et les autres noms Spring sont des marques de Broadcom Inc.
+Java est une marque d'Oracle.
+Barkous n'est lié à aucune de ces entreprises.
+
+== Contact
+
+Said LASRAM : {linkedin-url}[LinkedIn].

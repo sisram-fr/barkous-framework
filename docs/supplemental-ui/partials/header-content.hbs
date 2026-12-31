@@ -1,0 +1,37 @@
+{{!-- Header name, logo and links: set in antora-playbook.yml (site.keys). --}}
+<header class="header">
+  <nav class="navbar">
+    <div class="navbar-brand">
+      <a class="navbar-item brand" href="{{{or site.url siteRootPath}}}" aria-label="{{site.keys.projectName}}">
+        <img class="logo" src="{{{uiRootPath}}}/img/barkous-logo.png" alt="" aria-hidden="true">
+        <span class="wordmark">bark<span class="q">o</span>us</span>
+        <span class="product">DDD · CQRS · Spring Boot</span>
+      </a>
+      {{#if env.SITE_SEARCH_PROVIDER}}
+      <div class="navbar-item search hide-for-print">
+        <div id="search-field" class="field">
+          <input id="search-input" type="text" placeholder="{{#if (eq page.version 'en')}}Search the docs{{else}}Rechercher dans la doc{{/if}}"{{#if page.home}} autofocus{{/if}}>
+        </div>
+      </div>
+      {{/if}}
+      <button class="navbar-burger" aria-controls="topbar-nav" aria-expanded="false" aria-label="Menu">
+        <span></span>
+        <span></span>
+        <span></span>
+      </button>
+    </div>
+    <div id="topbar-nav" class="navbar-menu">
+      <div class="navbar-end">
+        <a class="navbar-item" href="{{site.keys.exampleUrl}}" target="_blank" rel="noopener">{{#if (eq page.version 'en')}}Example{{else}}Exemple{{/if}}</a>
+        <a class="navbar-item" href="{{site.keys.issuesUrl}}" target="_blank" rel="noopener">{{#if (eq page.version 'en')}}Report a bug{{else}}Signaler un bug{{/if}}</a>
+        <a class="navbar-item" href="{{site.keys.repoUrl}}" target="_blank" rel="noopener">GitHub</a>
+        <button type="button" class="navbar-item theme-toggle" id="theme-toggle"
+                title="{{#if (eq page.version 'en')}}Light or dark theme{{else}}Thème clair ou sombre{{/if}}"
+                aria-label="{{#if (eq page.version 'en')}}Light or dark theme{{else}}Thème clair ou sombre{{/if}}">
+          <svg class="icon-moon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3a6 6 0 0 0 9 9 9 9 0 1 1-9-9Z"/></svg>
+          <svg class="icon-sun" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.93 4.93l1.41 1.41M17.66 17.66l1.41 1.41M2 12h2M20 12h2M6.34 17.66l-1.41 1.41M19.07 4.93l-1.41 1.41"/></svg>
+        </button>
+      </div>
+    </div>
+  </nav>
+</header>

@@ -1,0 +1,87 @@
+= REST clients
+:description: OpenFeign clients that relay the user's token, get an application token in batches, and decode errors.
+
+The `restClient` feature makes calls to other services simple and safe.
+Every OpenFeign call carries an access token, and a failed call becomes a clear exception.
+
+== Declare a client
+
+[source,java]
+----
+@FeignClient(name = "billing", url = "${billing.url}", configuration = BarkousFeignConfiguration.class)
+interface BillingClient {
+    @GetMapping("/api/v1/invoices/{id}")
+    InvoiceResource invoice(@PathVariable UUID id);
+}
+----
+
+The client is a secondary adapter: wrap it in an adapter class that implements a port of your application.
+Keep Feign there with `BarkousArchitectureRules.libraryOnlyIn("feign..", "..internal.client..")`.
+
+== Token relay
+
+`BearerTokenRelayInterceptor` adds an `Authorization: Bearer` header to every Feign call:
+
+. the token of the current user, while serving a request signed in with a JWT;
+. otherwise, a token of the application itself, when a `MachineTokenProvider` is available.
+
+A header already set is kept.
+
+[source,mermaid]
+.Which token is sent
+----
+flowchart TD
+    S["Feign call"] --> H{"Authorization<br/>already set?"}
+    H -->|yes| K["keep it"]
+    H -->|no| U{"current request<br/>with a user JWT?"}
+    U -->|yes| R["relay the user token"]
+    U -->|no| M{"MachineTokenProvider?"}
+    M -->|yes| A["application token<br/>(client_credentials)"]
+    M -->|no| N["no token"]
+----
+
+== Application tokens (machine to machine)
+
+Outside a user request (a batch, a scheduled task), there is no user token.
+Add the `oauth2Client` feature and register a `client_credentials` client:
+
+[source,yaml]
+----
+spring.security.oauth2.client:
+  registration:
+    billing:
+      provider: keycloak
+      client-id: school-batch
+      client-secret: ${BILLING_CLIENT_SECRET}
+      authorization-grant-type: client_credentials
+  provider:
+    keycloak:
+      issuer-uri: https://idp.example.com/realms/my-realm
+
+barkous.rest-client.oauth2.client-registration-id: billing
+----
+
+Barkous then gets and refreshes the token of the application, outside of any HTTP request.
+Without `client-registration-id`, machine-to-machine calls are off.
+
+== Errors
+
+With `configuration = BarkousFeignConfiguration.class`, an error answer becomes a `BarkousRestClientException`.
+It is an `InfrastructureException` that carries the HTTP status (`getCode()`):
+
+[cols="1,2"]
+|===
+|Answer |Exception
+
+|400
+|`Bad Request`, code 400
+
+|404
+|`Not Found`, code 404
+
+|any other error
+|`Internal Error`, code 500
+|===
+
+If the exception reaches a controller, the client of your API gets an `ErrorPayload` with a 500, and the details stay in the logs.
+Catch it in the adapter when the call may fail for a business reason, and turn it into a `DomainException` or a `NotFoundException`.

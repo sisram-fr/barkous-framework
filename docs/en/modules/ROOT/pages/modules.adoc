@@ -1,0 +1,97 @@
+= Business modules
+:description: One package per business module, with a public part and a hidden part.
+
+Each direct sub-package of the application is a *module*: `student`, `grading`, `course`...
+A module has a public part, that other modules may use, and a hidden part, that only the module itself uses.
+
+== The layout of a module
+
+----
+com.example.order
+├── OrderCatalog              public API, only when other modules must call it
+├── domain                    plain Java
+│   ├── aggregate             public: the aggregates and their typed ids
+│   ├── valueobject           public
+│   ├── event                 public: other modules listen to these events
+│   ├── service               domain services, hidden
+│   └── repository            repository ports, hidden
+└── internal                  hidden
+    ├── application           command, query, listener, port, request, response...
+    ├── persistence           entity, repository, adapter
+    └── web                   controller, mapper, resource
+----
+
+== Public and hidden
+
+[cols="2,1,3"]
+|===
+|Package |Visible to other modules |Why
+
+|root package (`com.example.order`)
+|yes
+|the public API (`@ApplicationRing` interfaces) and the reversed ports
+
+|`domain.aggregate`
+|yes
+|other modules keep the typed ids (`OrderId`)
+
+|`domain.valueobject`
+|yes
+|shared business values
+
+|`domain.event`
+|yes
+|other modules listen to the events
+
+|`domain.service`, `domain.repository`
+|no
+|the rules and the storage of a module are its own business
+
+|`internal` and below
+|no
+|use cases and technical code
+|===
+
+The `BarkousModuleDetectionStrategy` tells Spring Modulith which part is public.
+You do not need any `@NamedInterface`.
+The ArchUnit rule `internalPackagesStayInTheirModule()` also checks the `internal` packages.
+
+== The platform module
+
+`platform` holds the shared technical code: configuration, the `Clock`, shared settings.
+Every module may use it, and it is fully open.
+It never depends on a business module: the rule `platformIsIndependent()` checks it.
+
+== Two styles of module
+
+[cols="1,2,2"]
+|===
+| |Core domain |Supporting context
+
+|When
+|real business rules, the heart of the application
+|reference data, few or no rules
+
+|How
+|aggregates, domain services, commands, queries, events
+|the xref:crud.adoc[ready-made CRUD]: `JpaCrudService` and `CrudRestController`
+
+|Example
+|`student`, `grading`
+|`course`
+|===
+
+Start a supporting context with the CRUD.
+As soon as real rules appear, move it to commands and queries.
+
+== Package rules
+
+* Every new package gets a `package-info.java` with a one-line doc and `@NullMarked`, and its ring when it starts a new ring.
+* No flat package with mixed roles: when a package holds two kinds of classes, split it.
+* Names follow the table of xref:naming.adoc[Naming and placement].
+
+== Links between modules
+
+* *No cycle*: if `grading` uses `course`, then `course` must not use `grading`.
+* *Ids, not objects*: an aggregate keeps the typed id of an aggregate of another module (`StudentId`), never the object itself, and never a JPA relation across modules.
+* Modules talk in three ways, explained in xref:communication.adoc[How modules talk].

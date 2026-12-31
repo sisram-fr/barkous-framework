@@ -11,6 +11,8 @@ paths = [
   '''example/keycloak/barkous-realm\.json''',
   '''example/compose\.yaml''',
   '''example/.*/application-local\.ya?ml''',
+  # Mermaid, minified third-party code of the docs site: long names look like keys
+  '''docs/supplemental-ui/js/vendor/mermaid\.min\.js''',
 ]
 # The regexes below match the whole line. By default gitleaks matches them against the secret
 # only, so the badge URL would never match.

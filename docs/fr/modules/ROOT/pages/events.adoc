@@ -1,0 +1,108 @@
+= Les événements du domaine
+:description: Publier des événements du domaine, les écouter dans d'autres modules, et n'en perdre aucun.
+
+Un événement du domaine dit que quelque chose s'est produit : `StudentEnrolledEvent`, `GradeRecordedEvent`.
+Le module qui publie ne sait pas qui réagit.
+Les événements sont la façon préférée de faire parler les modules ; voir xref:communication.adoc[Comment les modules se parlent].
+
+== Enregistrer et publier
+
+L'agrégat enregistre l'événement ; le handler le publie après l'enregistrement :
+
+[source,java]
+----
+// In the aggregate
+registerEvent(new StudentEnrolledEvent(id, name, email.value(), enrolledBy, clock.instant()));
+
+// In the command handler
+students.save(student);
+events.publishEventsOf(student);   // DomainEventPublisher
+----
+
+`DomainEventPublisher` est un port du noyau.
+Le starter l'implémente avec les événements applicatifs de Spring : les listeners sont donc de simples listeners Spring.
+Il offre aussi `publish(event)` et `publishAll(events)`.
+
+== Écouter dans un autre module
+
+Utilisez le `@ApplicationModuleListener` de Spring Modulith.
+Ajoutez aussi le `@DomainEventHandler` de jMolecules : la règle de nommage contrôle alors que la classe finit par `Listener`.
+
+[source,java]
+----
+@Component
+class StudentRosterListener {
+    @DomainEventHandler
+    @ApplicationModuleListener
+    void on(StudentEnrolledEvent event) {
+        roster.put(event.studentId(), event.name());
+    }
+}
+----
+
+`@ApplicationModuleListener` veut dire :
+
+* après le commit du module qui publie : une inscription annulée ne publie rien ;
+* dans un autre thread : le client n'attend pas les listeners ;
+* dans sa propre transaction : un listener en échec n'annule pas l'inscription.
+
+[source,mermaid]
+.Un événement, du commit au listener
+----
+sequenceDiagram
+    participant H as EnrollStudentHandler
+    participant DB as Database
+    participant R as event_publication table
+    participant L as StudentRosterListener
+
+    H->>DB: enregistre l'étudiant
+    H->>R: enregistre l'événement (même transaction)
+    Note over H,R: commit
+    R-)L: après le commit, dans un autre thread
+    L->>DB: met à jour la liste (sa propre transaction)
+    L->>R: marque l'événement comme traité
+----
+
+== Ne jamais perdre un événement
+
+Le *registre de publication des événements* de Spring Modulith rend les événements sûrs.
+Ajoutez-le à l'application :
+
+[source,kotlin]
+----
+implementation("org.springframework.modulith:spring-modulith-events-api")
+runtimeOnly("org.springframework.modulith:spring-modulith-events-jpa")
+runtimeOnly("org.springframework.modulith:spring-modulith-events-jackson")
+----
+
+* Chaque événement est enregistré dans la table `event_publication`, dans la même transaction que le changement.
+* Il est marqué comme traité une fois que le listener l'a traité.
+* Quand l'application s'arrête ou qu'un listener échoue, l'événement reste dans la table et peut être renvoyé : réglez `spring.modulith.events.republish-outstanding-events-on-restart=true`, ou utilisez `IncompleteEventPublications`.
+
+En production, créez la table `event_publication` avec vos autres tables.
+
+TIP: Un listener peut alimenter un autre stockage qui n'est pas dans la transaction, comme un moteur de recherche.
+Le module `directory` de l'exemple alimente Elasticsearch ainsi : quand Elasticsearch est en panne, l'événement attend dans le registre.
+
+== Les règles des événements
+
+* L'événement vit dans `domain.event` du module qui le publie, jamais dans le module du listener.
+* Il n'a que des champs `final` : un record est le plus simple.
+* Il porte des identifiants et des valeurs simples, jamais des agrégats ni des entités.
+* Un nouveau listener ne doit pas changer le module qui publie.
+
+[#test-a-listener]
+== Tester un listener
+
+Le listener tourne dans un autre thread.
+Un test d'API attend avec https://github.com/awaitility/awaitility[Awaitility], jamais avec `Thread.sleep` :
+
+[source,java]
+----
+mockMvc.perform(post("/api/v1/students").content(body).with(admin()))
+        .andExpect(status().isCreated());
+
+await().until(() -> roster.nameOf(studentId).isPresent());
+----
+
+Un test en Java pur de l'agrégat contrôle les événements enregistrés avec `pullDomainEvents()`.

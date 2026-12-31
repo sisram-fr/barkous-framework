@@ -1,0 +1,187 @@
+= Ready-made CRUD
+:description: JpaCrudService and CrudRestController for reference data with few rules.
+
+Some parts of an application are reference data with almost no rules: courses, countries, product types.
+Writing aggregates, commands and queries for them would be wasted effort.
+Barkous gives them a ready-made create, read, update, delete and search.
+
+WARNING: Use the CRUD only for such data.
+As soon as real rules appear, move the module to commands and queries.
+
+== The four pieces
+
+[cols="1,1,3"]
+|===
+|Piece |Package |Role
+
+|Entity
+|`persistence.entity`
+|a JPA entity that implements `PersistentEntity<ID>`. It is its own read model, so it may carry `@Queryable`.
+
+|Repository
+|`persistence.repository`
+|a Spring Data repository (`BarkousRepository`, or `JpaRepository` with `JpaSpecificationExecutor`)
+
+|Service
+|`application.service`
+|extends `JpaCrudService`: every operation, in a transaction
+
+|Controller
+|`web.controller`
+|extends `CrudRestController`: exposes the operations you choose
+|===
+
+== The entity
+
+[source,java]
+----
+@Entity
+@Table(name = "course")
+public class CourseEntity implements PersistentEntity<Long> {
+    @Id
+    @GeneratedValue(strategy = GenerationType.IDENTITY)
+    private @Nullable Long id;
+
+    @Queryable
+    @Column(nullable = false, unique = true, length = 20)
+    private String code;
+
+    @Queryable
+    private String title;
+
+    @Queryable
+    private Integer credits;
+
+    @ElementCollection(fetch = FetchType.LAZY)
+    @BatchSize(size = 100)
+    private List<String> topics = new ArrayList<>();
+}
+----
+
+== The service
+
+[source,java]
+----
+@Service
+public class CourseService extends JpaCrudService<CourseRepository, CourseEntity, Long> {
+
+    CourseService(CourseRepository repository, JpaSearchFactory searches) {
+        super(repository, searches);
+    }
+
+    /** The topics are lazy, and CourseResource shows them. */
+    @Override
+    protected Set<String> fetchedRelations() {
+        return Set.of("topics");
+    }
+}
+----
+
+`JpaCrudService` implements the `CrudService` port of the kernel:
+
+[cols="2,3"]
+|===
+|Method |Role
+
+|`create`, `createAll`
+|add one or several entities
+
+|`getById`, `getAllByIds`
+|read by id; `getById` throws `NotFoundException` (404)
+
+|`findAll(PageQuery)`, `findByExample`
+|a page of entities, all or matching a probe
+
+|`search(query, PageQuery)`, `search(query)`
+|the xref:search.adoc[safe search] on the `@Queryable` fields
+
+|`getQueryableAttributes()`
+|the searchable fields, their type and operators
+
+|`update`
+|replace an entity
+
+|`deleteById`, `count`, `existsById`
+|the rest
+|===
+
+* Every method runs in a transaction, read-only for the reads: a subclass needs no `@Transactional`.
+* The entity leaves the service *detached*, because open-in-view is off.
+  A lazy relation read by the mapper must be loaded first: list it in `fetchedRelations()`, and add `@BatchSize` on it so a page loads it in one query.
+  A lazy relation not listed fails with `LazyInitializationException` (a 500).
+* `PUT` and `PATCH` save a detached entity in a new transaction (JPA `merge`).
+  `PATCH` reads it first, in another transaction: add a `@Version` field to refuse a change made by someone else in between.
+
+== The mapper and the resource
+
+Clients never see the entity.
+They see a resource, and MapStruct writes the mapper:
+
+[source,java]
+----
+@Mapper(componentModel = "spring")
+public interface CourseResourceMapper extends ResourceMapper<CourseEntity, CourseResource> {}
+----
+
+== The controller
+
+Every operation of `CrudRestController` is protected.
+The subclass chooses which ones it exposes, with its own mappings and security:
+
+[source,java]
+----
+@RestController
+@RequestMapping("/api/v1/courses")
+class CourseController extends CrudRestController<CourseEntity, Long, CourseResource> {
+
+    CourseController(CourseService service, CourseResourceMapper mapper, Validator validator) {
+        super(service, mapper, validator);
+    }
+
+    @GetMapping
+    PagedResult<CourseResource> list(@RequestParam(name = "q", required = false) @Nullable String filter,
+                                     PageQuery pageQuery) {
+        return filter == null || filter.isBlank() ? findAll(pageQuery) : search(filter, pageQuery);
+    }
+
+    @GetMapping(CrudEndpoints.BY_ID)
+    CourseResource get(@PathVariable Long id) throws DomainException {
+        return getById(id);
+    }
+
+    @PostMapping
+    @ResponseStatus(HttpStatus.CREATED)
+    @PreAuthorize("hasRole('STUDENT_ADMIN')")
+    CourseResource add(@RequestBody CourseResource course) throws DomainException {
+        return create(course);
+    }
+}
+----
+
+The protected methods: `create`, `createAll`, `getById`, `getByIds`, `findAll`, `findByExample`, `search`, `getDistinctValues` (autocomplete), `getQueryableAttributes`, `update`, `partialUpdate`, `delete`, `deleteAll` and `validate`.
+
+== A rule in a CRUD module
+
+A CRUD module can still have a rule or two.
+In the example, a course with grades must be kept.
+`CourseService` adds a method that asks the other modules first, through a xref:communication.adoc#3-reversed-port[reversed port]:
+
+[source,java]
+----
+public void deleteIfUnused(Long id) throws DomainException {
+    List<ErrorMessage> reasons = deletionChecks.stream()
+            .map(check -> check.reasonToKeep(id))
+            .flatMap(Optional::stream)
+            .map(reason -> new ErrorMessage(reason, AlertLevel.ERROR))
+            .toList();
+    if (!reasons.isEmpty()) {
+        throw new DomainException(reasons);
+    }
+    deleteById(id);
+}
+----
+
+== The CRUD in a batch
+
+`CrudItemWriter` writes the chunks of a Spring Batch step through a `CrudService`, and `DeleteAllTasklet` empties it before a full import.
+See xref:batch.adoc[Batches].

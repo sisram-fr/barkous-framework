@@ -1,0 +1,109 @@
+= Comment les modules se parlent
+:description: Événements, appels et ports inversés : les trois façons dont deux modules se parlent, et quand utiliser chacune.
+
+Un module a trois façons de parler à un autre module.
+Prenez la première qui convient, dans cet ordre.
+
+[source,mermaid]
+.Les trois façons, de la plus souple à la plus serrée
+----
+flowchart LR
+    student -- "1. événement<br/>StudentEnrolledEvent" --> grading
+    grading -- "2. appel<br/>CourseCatalog" --> course
+    course -. "3. port inversé<br/>CourseDeletionCheck" .-> grading
+----
+
+[cols="1,2,3"]
+|===
+|Façon |Quand |Comment
+
+|*1. Événement*
+|Un module dit que quelque chose s'est produit. Il ne sait pas qui réagit.
+|L'événement vit dans `domain.event` du module qui le publie. L'autre module réagit dans un `@ApplicationModuleListener`.
+
+|*2. Appel*
+|Un module a besoin d'une réponse tout de suite.
+|Le module appelé offre une interface dans son package racine (`CourseCatalog`), marquée `@ApplicationRing`.
+
+|*3. Port inversé*
+|Un module a besoin d'une réponse de modules qui dépendent de lui.
+|Il déclare une interface dans son package racine (`CourseDeletionCheck`) ; les autres modules l'implémentent. Pas de cycle.
+|===
+
+== 1. Événement (à préférer)
+
+Le module qui publie enregistre l'événement dans son agrégat ; le handler le publie après l'enregistrement.
+Le listener d'un autre module réagit après le commit, dans sa propre transaction.
+
+[source,java]
+----
+@Component
+class StudentRosterListener {
+    @DomainEventHandler
+    @ApplicationModuleListener
+    void on(StudentEnrolledEvent event) {
+        roster.put(event.studentId(), event.name());
+    }
+}
+----
+
+* L'événement appartient au module qui le publie, jamais au module qui écoute.
+  Un nouveau listener ne doit pas changer le module qui publie.
+* Avec le registre de publication des événements, un événement n'est jamais perdu.
+  Voir xref:events.adoc[Les événements du domaine].
+* Le listener garde sa propre copie de ce dont il a besoin.
+  Dans l'exemple, `grading` garde les noms des étudiants : il n'appelle donc jamais `student`.
+
+== 2. Appel
+
+Le module appelé offre une petite interface dans son package racine.
+C'est un service applicatif, elle est donc marquée `@ApplicationRing` :
+
+[source,java]
+----
+@ApplicationRing
+public interface CourseCatalog {
+    Optional<CourseSummary> find(long id);
+
+    List<CourseSummary> findAll(Collection<Long> ids);
+
+    record CourseSummary(long id, String code, String title, int credits) {}
+}
+----
+
+* Elle renvoie de simples records, jamais des entités ni des agrégats.
+* Seul l'anneau application d'un autre module peut l'appeler.
+  Le domaine d'un autre module ne le doit pas : les anneaux le contrôlent.
+
+WARNING: Sans `@ApplicationRing`, les règles ne voient pas qu'un domaine l'appelle.
+Mettez toujours l'anneau sur une API publique.
+
+[#3-reversed-port]
+== 3. Port inversé
+
+`course` ne doit pas supprimer un cours qui a des notes.
+Mais `grading` utilise déjà `course` : si `course` appelait `grading`, il y aurait un cycle.
+`course` déclare donc ce dont il a besoin, et les autres modules l'implémentent.
+
+[source,java]
+----
+// In course, public
+@ApplicationRing
+public interface CourseDeletionCheck {
+    Optional<String> reasonToKeep(long courseId);
+}
+
+// In grading.internal.application.service
+@Service
+class GradedCourseDeletionCheck implements CourseDeletionCheck { ... }
+----
+
+`CourseService` reçoit tous les beans `CourseDeletionCheck` de l'application (`List<CourseDeletionCheck>`).
+Un nouveau module qui utilise les cours ajoute son propre contrôle, sans changer `course`.
+
+== Les règles des trois façons
+
+* *Pas de cycle* entre modules. Utilisez un événement ou un port inversé pour aller dans l'autre sens.
+* *Des identifiants, pas des objets* : entre modules, gardez des identifiants typés (`StudentId`), jamais des objets ni des relations JPA.
+* Spring Modulith fait échouer le build sur un cycle ou sur l'usage d'une partie cachée.
+  Voir xref:architecture-checks.adoc[Les contrôles d'architecture].

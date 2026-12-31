@@ -28,7 +28,13 @@ import org.testcontainers.junit.jupiter.Testcontainers;
 
 /** The contract on a real Cassandra server: only what a wide-column store can do. */
 @DataCassandraTest(
-        properties = {"spring.cassandra.keyspace-name=barkous", "spring.autoconfigure.exclude="})
+        properties = {
+            "spring.cassandra.keyspace-name=barkous",
+            "spring.cassandra.request.timeout=30s",
+            "spring.cassandra.connection.connect-timeout=30s",
+            "spring.cassandra.connection.init-query-timeout=30s",
+            "spring.autoconfigure.exclude="
+        })
 @ImportAutoConfiguration(BarkousCassandraSearchAutoConfiguration.class)
 @Testcontainers(disabledWithoutDocker = true)
 class CassandraContractTest extends SearchBackendContract<CassandraContractTest.BookRow> {

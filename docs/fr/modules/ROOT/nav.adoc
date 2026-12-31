@@ -1,0 +1,34 @@
+* xref:index.adoc[Accueil]
+* Bien démarrer
+** xref:getting-started.adoc[Installer Barkous]
+** xref:first-module.adoc[Écrire son premier module]
+** xref:example.adoc[L'exemple de l'école]
+* Architecture
+** xref:concepts.adoc[L'Explicit Architecture]
+** xref:modules.adoc[Les modules métier]
+** xref:communication.adoc[Comment les modules se parlent]
+** xref:naming.adoc[Noms et emplacements]
+** xref:architecture-checks.adoc[Les contrôles d'architecture]
+* Les briques
+** xref:domain.adoc[Le domaine]
+** xref:cqrs.adoc[Commandes et requêtes]
+** xref:events.adoc[Les événements du domaine]
+** xref:crud.adoc[Le CRUD prêt à l'emploi]
+* Les fonctionnalités
+** xref:rest-api.adoc[API REST : pagination et erreurs]
+** xref:search.adoc[La recherche sûre]
+** xref:search-backends.adoc[Les moteurs de recherche]
+** xref:transactions.adoc[Transactions et sessions]
+** xref:security.adoc[La sécurité]
+** xref:rest-clients.adoc[Les clients REST]
+** xref:batch.adoc[Les batchs]
+* Référence
+** xref:features.adoc[Fonctionnalités et auto-configurations]
+** xref:configuration.adoc[Les propriétés de configuration]
+** xref:faq.adoc[Questions fréquentes]
+* Le projet
+** xref:build.adoc[Construire depuis les sources]
+** xref:ci.adoc[L'intégration continue]
+** xref:contributing.adoc[Contribuer]
+** xref:documentation.adoc[Cette documentation]
+** xref:license.adoc[Licence]

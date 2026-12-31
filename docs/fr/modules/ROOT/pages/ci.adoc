@@ -1,0 +1,174 @@
+= L'intégration continue
+:description: Les workflows GitHub Actions, les contrôles de qualité, les règles des branches et SonarQube.
+
+GitHub Actions contrôle chaque pull request et chaque push sur `develop` et `main`.
+Un changement n'est fusionné que quand tous les contrôles sont verts.
+
+[source,mermaid]
+.Ce qui tourne sur une pull request
+----
+flowchart LR
+    PR["Pull request<br/>vers develop ou main"] --> B["Build<br/>format, tests, couverture,<br/>Semgrep, nouvelles dépendances"]
+    PR --> S["Secrets<br/>gitleaks sur les nouveaux commits"]
+    PR --> D["Documentation<br/>build Antora"]
+    B --> R["Rapport qualité<br/>résumé du run + commentaire de PR"]
+    B --> G{"CI gate"}
+    S --> G
+    D --> G
+    G -->|"tout est vert"| M["Fusion"]
+----
+
+== Les contrôles
+
+[cols="1,1,3,1"]
+|===
+|Workflow |Job |Ce qu'il contrôle |Bloquant
+
+|Build
+|Format
+|`./gradlew spotlessCheck` (corrigez avec `spotlessApply`)
+|oui
+
+|Build
+|Build and tests
+|`./gradlew build` : tests, tests d'intégration, règles d'architecture. Les moteurs de recherche et l'exemple tournent sur de vrais serveurs dans Docker (Testcontainers).
+|oui
+
+|Build
+|Coverage of the new code
+|pull request seulement : 80 % des lignes changées sont testées (diff-cover)
+|oui
+
+|Build
+|Static analysis
+|Semgrep : Java, FindSecBugs, secrets, OWASP Top 10, règles GitHub Actions
+|seulement les nouveaux constats ERROR et WARNING
+
+|Build
+|SonarQube
+|push sur `develop` seulement : analyse statique, couverture et quality gate
+|non, une section du rapport qualité
+
+|Build
+|New dependencies
+|pull request d'un dépôt public : aucune dépendance avec une vulnérabilité élevée
+|oui
+
+|Build
+|Quality report
+|réunit tous les résultats dans le résumé du run et dans un seul commentaire de pull request
+|non
+
+|Secrets
+|gitleaks
+|les commits de chaque push, sur toutes les branches, et de chaque pull request
+|oui
+
+|Documentation
+|Build the site
+|le site Antora se construit sans aucun avertissement ; il est publié sur GitHub Pages depuis `develop`
+|oui
+
+|CI gate
+|CI gate
+|le nom de la branche, puis il attend tous les autres contrôles
+|oui
+
+|Security
+|chaque lundi
+|gitleaks sur tout l'historique, rapport Semgrep complet
+|oui
+
+|Security
+|Known vulnerabilities
+|OWASP Dependency-Check, échoue dès CVSS 7 ; à chaque push sur `develop` et `main`, et chaque lundi
+|oui
+|===
+
+Chaque action est épinglée par son SHA de commit, avec sa version en commentaire.
+Le runner est épinglé lui aussi (`ubuntu-24.04`).
+Dependabot garde les actions et les dépendances à jour.
+
+== Les branches et les règles des pull requests
+
+[source,mermaid]
+.Les branches
+----
+gitGraph
+    commit
+    branch develop
+    commit
+    branch feat/search-limit
+    commit
+    commit
+    checkout develop
+    merge feat/search-limit
+    checkout main
+    merge develop tag: "release"
+----
+
+* `develop` est la branche par défaut : chaque changement y arrive d'abord, par une pull request.
+* `main` contient les versions publiées : elle ne reçoit qu'une pull request depuis `develop` (ou une branche `hotfix/`).
+* `develop` et `main` ne changent que par une pull request. Elles ne peuvent être ni supprimées ni écrasées (force-push).
+* La branche s'appelle `<type>/<description>`, en minuscules. Types : `feat`, `fix`, `hotfix`, `chore`, `docs`, `refactor`, `test`, `perf`, `ci`, `build`, `release`. Par exemple : `fix/search-limit`.
+* Le seul contrôle obligatoire est *CI gate*. Il attend tous les autres contrôles et échoue quand l'un d'eux échoue : un nouveau workflow devient donc obligatoire sans changer les règles.
+* Chaque commentaire de relecture doit être résolu. Fusionnez par squash ou rebase : l'historique reste linéaire.
+
+Les règles vivent dans `.github/rulesets/`, un fichier par branche.
+Importez-les une fois dans *Settings > Rules > Rulesets > New ruleset > Import a ruleset*, ou avec la CLI GitHub :
+
+[source,shell]
+----
+gh api repos/sisram-fr/barkous-framework/rulesets --method POST --input .github/rulesets/develop.json
+gh api repos/sisram-fr/barkous-framework/rulesets --method POST --input .github/rulesets/main.json
+----
+
+== SonarQube
+
+Le serveur SonarQube est l'édition Community : il n'analyse qu'une seule branche, il tourne donc à chaque push sur `develop`, après la fusion.
+Les pull requests gardent Semgrep.
+
+* Le serveur est derrière Cloudflare Access : le job ouvre un tunnel local avec `cloudflared access tcp` et un service token, puis lance `./gradlew sonar` avec les classes et les rapports JaCoCo du build.
+* Les deux étapes vivent dans l'action `.github/actions/sonarqube`.
+* Quand un secret manque (un fork, Dependabot), l'analyse est sautée.
+* Le badge du README montre le quality gate de `develop`. GitHub ne peut pas récupérer le badge d'un SonarQube derrière Cloudflare Access : le build lit donc le quality gate par le tunnel, puis le job *Quality gate badge* dessine `quality-gate.svg` et le pousse sur la branche `badges`. Ce job ne reçoit aucun secret.
+
+[cols="1,1,3"]
+|===
+|Nom |Nature |Valeur
+
+|`SONAR_CI_HOSTNAME`
+|variable
+|le nom d'hôte protégé par le service token Cloudflare Access
+
+|`CF_ACCESS_CLIENT_ID`
+|secret
+|le Client ID du service token Cloudflare
+
+|`CF_ACCESS_CLIENT_SECRET`
+|secret
+|le Client Secret du service token Cloudflare
+
+|`SONAR_TOKEN`
+|secret
+|un jeton d'analyse de projet SonarQube pour la clé de projet réglée dans `build.gradle.kts`
+|===
+
+== Les rapports et les faux positifs
+
+* Chaque rapport est gardé comme artefact du run. Quand le dépôt est public, Semgrep et OWASP apparaissent aussi dans l'onglet *Security*.
+* Semgrep : ignorez un fichier dans `.semgrepignore` ; un faux positif reçoit un commentaire `nosemgrep` avec la raison.
+* gitleaks : les données de test locales sont autorisées dans `.gitleaks.toml` ; un ancien secret, déjà révoqué, va dans `.gitleaksignore` avec son empreinte ; un faux positif reçoit un commentaire `gitleaks:allow`.
+* OWASP demande une clé d'API NVD gratuite dans le secret `NVD_API_KEY`. Les faux positifs vont dans `config/dependency-check-suppressions.xml`, avec une raison.
+
+== Lancer les contrôles en local
+
+[source,shell]
+----
+gitleaks git . --config .gitleaks.toml
+pipx install semgrep==1.190.0
+semgrep scan --config p/default --config p/java --config p/findsecbugs --config p/secrets \
+  --config p/owasp-top-ten --metrics=off
+NVD_API_KEY=... ./gradlew dependencyCheckAggregate --no-configuration-cache --no-parallel
+cd docs && npm ci && npm run build
+----

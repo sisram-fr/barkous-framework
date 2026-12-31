@@ -1,0 +1,177 @@
+= Architecture checks
+:description: ArchUnit rules and Spring Modulith check the architecture on every build.
+
+Two tests check the whole application on every build.
+ArchUnit sees inside a module; Spring Modulith sees between modules.
+Together, they turn the rules of Barkous into build failures with a clear message.
+
+== Add the tests
+
+[source,kotlin,subs=attributes+]
+----
+testImplementation("{group-id}:barkous-archunit:{barkous-version}")
+testImplementation("org.springframework.modulith:spring-modulith-core")
+----
+
+=== ArchUnit: inside each module
+
+[source,java]
+----
+@AnalyzeClasses(packages = "com.example", importOptions = ImportOption.DoNotIncludeTests.class)
+class ArchitectureTest {
+    @ArchTest static final ArchRule barkous = BarkousArchitectureRules.all();
+
+    // Optional: keep each library in the adapters that wrap it
+    @ArchTest static final ArchRule jpa =
+            BarkousArchitectureRules.libraryOnlyIn("jakarta.persistence..", "..internal.persistence..");
+}
+----
+
+=== Spring Modulith: between modules
+
+Tell Spring Modulith which part of a module is public, with the Barkous strategy, in `application.yaml`:
+
+[source,yaml]
+----
+spring.modulith.detection-strategy: com.sqidram.barkousframework.archunit.BarkousModuleDetectionStrategy
+----
+
+[source,java]
+----
+class ModularityTest {
+    static final ApplicationModules MODULES = ApplicationModules.of(MyApplication.class);
+
+    @Test
+    void modulesRespectTheirBoundaries() {
+        MODULES.verify();
+    }
+
+    // Diagrams of the modules in build/spring-modulith-docs
+    @Test
+    void writeTheModuleDocumentation() {
+        new Documenter(MODULES).writeDocumentation();
+    }
+}
+----
+
+With this strategy, the public part of a module is its root package, `domain.aggregate`, `domain.valueobject` and `domain.event`.
+The `platform` module is fully open.
+
+== The rules of `BarkousArchitectureRules`
+
+`all()` runs every rule below.
+You can also pick them one by one.
+
+[cols="2,3"]
+|===
+|Rule |What it checks
+
+|`onionRings()`
+|Dependencies only point inward: infrastructure, then application, then domain. A ring put on a package also covers its sub-packages.
+
+|`portsAndAdapters()`
+|An adapter talks to the application through a port, never to another kind of adapter. A controller (`@PrimaryAdapter`) never calls a `@SecondaryAdapter`.
+
+|`internalPackagesStayInTheirModule()`
+|Only the module itself may use its `internal` classes.
+
+|`dddBuildingBlocks()`
+|The jMolecules DDD rules: aggregates have an identity, and only reference other aggregates by id.
+
+|`domainIsPlainJava()`
+|The domain uses no Spring, JPA, JSON or Barkous starter: only Java, the kernel and jMolecules (and the Spring Modulith annotations, which only describe the code).
+
+|`applicationHasNoInfrastructure()`
+|The application ring uses ports, not persistence, web or JSON libraries.
+
+|`queryableFieldsDescribeAReadModel()`
+|`@Queryable` fields live on a `@QueryModel` read model or on a ready-made CRUD entity, never on a storage model.
+
+|`messagesAreImmutable()`
+|Commands, queries and domain events only have final fields.
+
+|`handlersLiveInTheApplication()`
+|Command and query handlers live in the application ring.
+
+|`platformIsIndependent()`
+|The `platform` module does not know the business modules.
+
+|`controllersAreNotCalled()`
+|No class calls a controller.
+
+|`namingConventions()`
+|The table of xref:naming.adoc[Naming and placement].
+
+|`libraryOnlyIn(library, packages...)`
+|Not in `all()`: keeps a library in the adapters that wrap it.
+|===
+
+IMPORTANT: Mark your packages with `@DomainRing`, `@ApplicationRing` and `@InfrastructureRing` in `package-info.java`.
+A class without a ring is invisible to the ring rules.
+Put the public API of a module in `@ApplicationRing`.
+
+== What Spring Modulith checks
+
+* No cycle between modules.
+* A module only uses the public part of another module.
+* With `Documenter`, it writes the diagrams and the description of each module to `build/spring-modulith-docs`.
+
+[#proven-by-fault-injection]
+== Proven by fault injection
+
+Each rule is proven twice.
+First, `barkous-archunit` has a test with good and bad fixtures for each rule.
+Then, each mistake below was made on purpose in the xref:example.adoc[example], and the build failed.
+
+[cols="3,1,1"]
+|===
+|Mistake |ArchUnit (Barkous rules) |Spring Modulith
+
+|`course` uses a class of `student.internal` |yes |yes
+|A cycle: `course` uses `grading`, which uses `course` | |yes
+|`grading` uses `StudentRepository` (domain, but not public) | |yes
+|The domain uses Spring |yes |
+|An aggregate in `domain.aggregate` uses the application ring |yes |
+|The domain of `grading` calls `CourseCatalog`, an application service |yes |yes
+|A handler uses JPA |yes |
+|A class calls a controller |yes |
+|A controller calls a secondary adapter |yes |yes
+|`platform` uses a business module |yes |
+|A command with a mutable field |yes |
+|A domain service named `Helper`, outside `domain.service` |yes |
+|A handler outside `application.command` |yes |
+|A query without the `Query` suffix |yes |
+|`@Queryable` on `StudentEntity.name` (the table, not the read model) |yes |
+|An Elasticsearch document named `StudentCardEs` (not `...Document`) |yes |
+|`grading` uses `StudentId` and the events of `student` (allowed) |passes |passes
+|===
+
+Unsafe settings are caught too: the application refuses to start, or a test fails.
+
+[cols="2,3"]
+|===
+|Mistake |Result
+
+|`barkous.security.cors.allowed-origins: "*"`
+|`StudentApiTest` fails: `Invalid CORS setting barkous.security.cors.allowed-origins '*'`
+
+|`spring.jpa.open-in-view: true`
+|`CourseApiTest` fails: `Expecting empty but was: ["openEntityManagerInViewInterceptor"]`
+
+|`CourseService.fetchedRelations()` does not list `topics`
+|`CourseApiTest` fails: reading a course answers 500 (`LazyInitializationException`)
+
+|`@Queryable(path = "fullName")` on `StudentView.name`, a path the table does not have
+|`StudentApiTest` fails at startup: `StudentView.name: the path fullName does not exist on StudentEntity`
+
+|`StudentCardDocument.name` as a `Text` field, searched by `StudentCardView.name`
+|`DirectoryApiTest` fails at startup: `StudentCardView.name: StudentCardDocument.name must be a Keyword field to be searched`
+|===
+
+== Adding a rule
+
+A new rule needs:
+
+. a test with good and bad fixtures in `barkous-archunit/src/test`;
+. a fault injection: make the mistake in the example, check that the build fails, remove it;
+. a new line in the table above and in `example/README.md`.

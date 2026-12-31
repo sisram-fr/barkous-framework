@@ -1,0 +1,177 @@
+= Les contrôles d'architecture
+:description: Les règles ArchUnit et Spring Modulith contrôlent l'architecture à chaque build.
+
+Deux tests contrôlent toute l'application à chaque build.
+ArchUnit voit l'intérieur d'un module ; Spring Modulith voit les liens entre modules.
+Ensemble, ils transforment les règles de Barkous en échecs de build, avec un message clair.
+
+== Ajouter les tests
+
+[source,kotlin,subs=attributes+]
+----
+testImplementation("{group-id}:barkous-archunit:{barkous-version}")
+testImplementation("org.springframework.modulith:spring-modulith-core")
+----
+
+=== ArchUnit : l'intérieur de chaque module
+
+[source,java]
+----
+@AnalyzeClasses(packages = "com.example", importOptions = ImportOption.DoNotIncludeTests.class)
+class ArchitectureTest {
+    @ArchTest static final ArchRule barkous = BarkousArchitectureRules.all();
+
+    // Optional: keep each library in the adapters that wrap it
+    @ArchTest static final ArchRule jpa =
+            BarkousArchitectureRules.libraryOnlyIn("jakarta.persistence..", "..internal.persistence..");
+}
+----
+
+=== Spring Modulith : entre les modules
+
+Indiquez à Spring Modulith quelle partie d'un module est publique, avec la stratégie de Barkous, dans `application.yaml` :
+
+[source,yaml]
+----
+spring.modulith.detection-strategy: com.sqidram.barkousframework.archunit.BarkousModuleDetectionStrategy
+----
+
+[source,java]
+----
+class ModularityTest {
+    static final ApplicationModules MODULES = ApplicationModules.of(MyApplication.class);
+
+    @Test
+    void modulesRespectTheirBoundaries() {
+        MODULES.verify();
+    }
+
+    // Diagrams of the modules in build/spring-modulith-docs
+    @Test
+    void writeTheModuleDocumentation() {
+        new Documenter(MODULES).writeDocumentation();
+    }
+}
+----
+
+Avec cette stratégie, la partie publique d'un module est son package racine, `domain.aggregate`, `domain.valueobject` et `domain.event`.
+Le module `platform` est entièrement ouvert.
+
+== Les règles de `BarkousArchitectureRules`
+
+`all()` lance toutes les règles ci-dessous.
+Vous pouvez aussi les choisir une par une.
+
+[cols="2,3"]
+|===
+|Règle |Ce qu'elle contrôle
+
+|`onionRings()`
+|Les dépendances ne pointent que vers l'intérieur : infrastructure, puis application, puis domaine. Un anneau posé sur un package couvre aussi ses sous-packages.
+
+|`portsAndAdapters()`
+|Un adaptateur parle à l'application par un port, jamais à une autre sorte d'adaptateur. Un contrôleur (`@PrimaryAdapter`) n'appelle jamais un `@SecondaryAdapter`.
+
+|`internalPackagesStayInTheirModule()`
+|Seul le module lui-même peut utiliser ses classes `internal`.
+
+|`dddBuildingBlocks()`
+|Les règles DDD de jMolecules : les agrégats ont une identité, et ne font référence aux autres agrégats que par identifiant.
+
+|`domainIsPlainJava()`
+|Le domaine n'utilise ni Spring, ni JPA, ni JSON, ni le starter Barkous : seulement Java, le noyau et jMolecules (et les annotations Spring Modulith, qui ne font que décrire le code).
+
+|`applicationHasNoInfrastructure()`
+|L'anneau application utilise des ports, pas des bibliothèques de persistance, de web ou de JSON.
+
+|`queryableFieldsDescribeAReadModel()`
+|Les champs `@Queryable` vivent sur un modèle de lecture `@QueryModel` ou sur une entité du CRUD prêt à l'emploi, jamais sur un modèle de stockage.
+
+|`messagesAreImmutable()`
+|Les commandes, les requêtes et les événements du domaine n'ont que des champs `final`.
+
+|`handlersLiveInTheApplication()`
+|Les handlers de commandes et de requêtes vivent dans l'anneau application.
+
+|`platformIsIndependent()`
+|Le module `platform` ne connaît pas les modules métier.
+
+|`controllersAreNotCalled()`
+|Aucune classe n'appelle un contrôleur.
+
+|`namingConventions()`
+|Le tableau de xref:naming.adoc[Noms et emplacements].
+
+|`libraryOnlyIn(library, packages...)`
+|Pas dans `all()` : garde une bibliothèque dans les adaptateurs qui l'enveloppent.
+|===
+
+IMPORTANT: Marquez vos packages avec `@DomainRing`, `@ApplicationRing` et `@InfrastructureRing` dans `package-info.java`.
+Une classe sans anneau est invisible pour les règles d'anneaux.
+Mettez l'API publique d'un module dans `@ApplicationRing`.
+
+== Ce que contrôle Spring Modulith
+
+* Pas de cycle entre modules.
+* Un module n'utilise que la partie publique d'un autre module.
+* Avec `Documenter`, il écrit les diagrammes et la description de chaque module dans `build/spring-modulith-docs`.
+
+[#proven-by-fault-injection]
+== Prouvé par injection de fautes
+
+Chaque règle est prouvée deux fois.
+D'abord, `barkous-archunit` a un test avec un bon et un mauvais exemple pour chaque règle.
+Ensuite, chaque erreur ci-dessous a été faite exprès dans l'xref:example.adoc[exemple], et le build a échoué.
+
+[cols="3,1,1"]
+|===
+|Erreur |ArchUnit (règles Barkous) |Spring Modulith
+
+|`course` utilise une classe de `student.internal` |oui |oui
+|Un cycle : `course` utilise `grading`, qui utilise `course` | |oui
+|`grading` utilise `StudentRepository` (du domaine, mais pas public) | |oui
+|Le domaine utilise Spring |oui |
+|Un agrégat de `domain.aggregate` utilise l'anneau application |oui |
+|Le domaine de `grading` appelle `CourseCatalog`, un service applicatif |oui |oui
+|Un handler utilise JPA |oui |
+|Une classe appelle un contrôleur |oui |
+|Un contrôleur appelle un adaptateur secondaire |oui |oui
+|`platform` utilise un module métier |oui |
+|Une commande avec un champ modifiable |oui |
+|Un service du domaine nommé `Helper`, hors de `domain.service` |oui |
+|Un handler hors de `application.command` |oui |
+|Une requête sans le suffixe `Query` |oui |
+|`@Queryable` sur `StudentEntity.name` (la table, pas le modèle de lecture) |oui |
+|Un document Elasticsearch nommé `StudentCardEs` (pas `...Document`) |oui |
+|`grading` utilise `StudentId` et les événements de `student` (autorisé) |passe |passe
+|===
+
+Les réglages dangereux sont attrapés aussi : l'application refuse de démarrer, ou un test échoue.
+
+[cols="2,3"]
+|===
+|Erreur |Résultat
+
+|`barkous.security.cors.allowed-origins: "*"`
+|`StudentApiTest` échoue : `Invalid CORS setting barkous.security.cors.allowed-origins '*'`
+
+|`spring.jpa.open-in-view: true`
+|`CourseApiTest` échoue : `Expecting empty but was: ["openEntityManagerInViewInterceptor"]`
+
+|`CourseService.fetchedRelations()` ne liste pas `topics`
+|`CourseApiTest` échoue : lire un cours répond 500 (`LazyInitializationException`)
+
+|`@Queryable(path = "fullName")` sur `StudentView.name`, un chemin que la table n'a pas
+|`StudentApiTest` échoue au démarrage : `StudentView.name: the path fullName does not exist on StudentEntity`
+
+|`StudentCardDocument.name` en champ `Text`, cherché par `StudentCardView.name`
+|`DirectoryApiTest` échoue au démarrage : `StudentCardView.name: StudentCardDocument.name must be a Keyword field to be searched`
+|===
+
+== Ajouter une règle
+
+Une nouvelle règle demande :
+
+. un test avec un bon et un mauvais exemple dans `barkous-archunit/src/test` ;
+. une injection de faute : faire l'erreur dans l'exemple, vérifier que le build échoue, l'enlever ;
+. une nouvelle ligne dans le tableau ci-dessus et dans `example/README.md`.

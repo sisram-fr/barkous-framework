@@ -1,0 +1,141 @@
+= Commands and queries
+:description: The CommandBus and the QueryBus send each message to its only handler, in a transaction.
+
+Barkous splits writes and reads (CQRS).
+A *command* changes the state; a *query* reads it.
+Adapters (REST controllers, batches, listeners) send them through a bus, never by calling a handler directly.
+
+[source,mermaid]
+.A command and a query through their bus
+----
+sequenceDiagram
+    participant C as Controller
+    participant CB as CommandBus
+    participant QB as QueryBus
+    participant H as Handler
+    participant DB as Database
+
+    C->>CB: dispatch(EnrollStudentCommand)
+    Note over CB,DB: read-write transaction
+    CB->>H: handle(command)
+    H->>DB: save
+    CB-->>C: StudentId
+    C->>QB: ask(GetStudentQuery)
+    Note over QB,DB: read-only transaction
+    QB->>H: handle(query)
+    H->>DB: select
+    QB-->>C: StudentView
+----
+
+== Command
+
+A command is a record named after the intent.
+Its type parameter is what the handler returns.
+
+[source,java]
+----
+public record EnrollStudentCommand(String name, String email) implements Command<StudentId> {}
+
+public record RenameStudentCommand(StudentId id, String name) implements Command<Void> {}
+----
+
+== Command handler
+
+A command has exactly one handler.
+Declare it as a Spring bean: the `CommandBus` finds it from its generic type.
+
+[source,java]
+----
+@Service
+class EnrollStudentHandler implements CommandHandler<EnrollStudentCommand, StudentId> {
+
+    @Override
+    public StudentId handle(EnrollStudentCommand command) throws DomainException {
+        Student student = enrollment.enroll(
+                command.name(), Email.of(command.email()), currentUser.usernameOr("system"));
+        students.save(student);
+        events.publishEventsOf(student);
+        return student.getId();
+    }
+}
+----
+
+The handler coordinates; the domain decides.
+A typical handler:
+
+. gets what the domain needs (the current user, the clock, other aggregates);
+. calls the aggregate or the domain service;
+. saves the result through the repository port;
+. publishes the events of the aggregate.
+
+== Query and its handler
+
+A query is a record too.
+Its handler usually returns read models (views), not aggregates.
+
+[source,java]
+----
+public record SearchStudentsQuery(@Nullable String filter, PageQuery pageQuery)
+        implements Query<PagedResult<StudentView>> {}
+
+@Service
+class SearchStudentsHandler implements QueryHandler<SearchStudentsQuery, PagedResult<StudentView>> {
+    private final StudentReadModel readModel;
+
+    @Override
+    public PagedResult<StudentView> handle(SearchStudentsQuery query) {
+        return readModel.search(query.filter(), query.pageQuery());
+    }
+}
+----
+
+`StudentReadModel` is a port of the application ring (`application.port`).
+An adapter reads the storage straight into views, without loading aggregates.
+
+== The buses
+
+[source,java]
+----
+StudentId id = commands.dispatch(new EnrollStudentCommand(name, email));
+StudentView view = queries.ask(new GetStudentQuery(id));
+----
+
+[cols="1,3"]
+|===
+|Bus |Behaviour
+
+|`CommandBus.dispatch`
+|runs the handler in a read-write transaction
+
+|`QueryBus.ask`
+|runs the handler in a read-only transaction
+|===
+
+* A `DomainException` or any runtime exception rolls the transaction back.
+* Without a transaction manager (no database), the handler runs as it is.
+* The handlers are collected at startup. Two handlers for the same message stop the application.
+* A message without a handler throws `MissingHandlerException`.
+
+Because the bus opens the transaction, a handler needs no `@Transactional`.
+The transaction is closed when the controller gets the result, so the controller runs no SQL.
+See xref:transactions.adoc[Transactions and sessions].
+
+== Rules checked by the build
+
+* Commands, queries and events only have final fields (`messagesAreImmutable()`). Records are the easy way.
+* A command and its handler live in `application.command`, a query and its handler in `application.query` (`messagesAndHandlersAreNamed()`).
+* Handlers live in the application ring (`handlersLiveInTheApplication()`).
+* The application ring uses no persistence, web or JSON library (`applicationHasNoInfrastructure()`).
+
+== The current user
+
+The `CurrentUser` port of the kernel tells who runs the use case.
+Use it in the application ring, and give the domain a plain value:
+
+[source,java]
+----
+String enrolledBy = currentUser.usernameOr("system");
+----
+
+The security feature implements it with Spring Security.
+A test can give a fixed user.

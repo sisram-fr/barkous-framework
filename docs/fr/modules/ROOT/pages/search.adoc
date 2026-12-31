@@ -1,0 +1,194 @@
+= La recherche sûre
+:description: Laisser les clients filtrer, trier et compléter sur un modèle de lecture, sans risque, sur tout stockage.
+
+Les clients ont souvent besoin de filtrer et de trier des listes : « les étudiants dont le nom commence par Al, triés par date ».
+Barkous donne à chaque API le même langage de requête, et le rend sûr : la recherche est *fermée par défaut*, contrôlée, typée et limitée.
+
+== Le langage de requête
+
+----
+GET /api/v1/students?q=name:startWith:Al,credits:gte:5:or&sort=name,desc
+----
+
+Une requête est une liste de critères séparés par des virgules.
+Chaque critère s'écrit `champ:opérateur:valeur[:logique]`.
+
+[cols="1,3"]
+|===
+|Partie |Valeurs
+
+|opérateur
+|`eq`, `like`, `contains`, `startWith`, `endWith`, `gt`, `gte`, `lt`, `lte`
+
+|logique
+|`and` (par défaut), `andNot`, `or`, `orNot` : comment le critère se joint aux précédents
+|===
+
+* Une valeur contient n'importe quel caractère sauf `,` et `:` (`email:eq:ada@example.org`).
+* Une requête qui ne suit pas cette forme reçoit une 400. Elle n'est jamais lue comme « pas de filtre ».
+* Une requête vide, ou l'absence de `q`, veut dire « tout ».
+
+=== Les opérateurs par type
+
+[cols="2,3"]
+|===
+|Type |Opérateurs
+
+|`String`
+|`eq`, `like`, `contains`, `startWith`, `endWith`
+
+|nombres, `LocalDate`
+|`eq`, `gt`, `gte`, `lt`, `lte`
+
+|`Boolean`, énumérations, `UUID`
+|`eq`
+|===
+
+=== Les opérateurs de texte
+
+Les opérateurs de texte se comportent de la même façon sur tous les stockages :
+
+* `eq` est exact ;
+* `contains`, `startWith` et `endWith` ignorent la casse, et prennent `%` et `_` comme du texte simple ;
+* `like` respecte la casse et garde ses jokers `%` et `_`.
+
+Une condition sur une valeur absente est fausse, même niée.
+
+== Le contrat de recherche : `@Queryable`
+
+Seuls les champs `@Queryable` peuvent être cherchés et triés.
+Tout le reste reçoit une 400.
+
+[source,java]
+----
+@QueryModel
+public record StudentView(
+        UUID id,
+        @Queryable String name,
+        @Queryable(operators = {ComparisonOperator.EQUALS, ComparisonOperator.STARTS_WITH}, sortable = false)
+                String email,
+        LocalDate enrolledOn) {}
+----
+
+[cols="1,3"]
+|===
+|Attribut |Rôle
+
+|`operators`
+|limite les opérateurs du champ. Vide veut dire tous les opérateurs de son type.
+
+|`sortable`
+|`false` interdit le tri sur ce champ.
+
+|`path`
+|où la valeur est stockée, quand le nom diffère : `@Queryable(path = "teacher.name") String teacherName`.
+|===
+
+=== Pourquoi sur le modèle de lecture
+
+Le contrat de recherche appartient au modèle de lecture que voient les clients, pas au stockage :
+
+* renommer une colonne ne doit pas changer l'API ;
+* le même contrat doit marcher sur tout stockage ;
+* le modèle de lecture est ce que les clients connaissent.
+
+`@Queryable` va donc sur le record `@QueryModel`.
+Une entité du CRUD prêt à l'emploi (`PersistentEntity`) est son propre modèle de lecture : elle peut donc aussi porter `@Queryable`.
+La règle `queryableFieldsDescribeAReadModel()` le refuse partout ailleurs.
+
+== Comment ça marche
+
+[source,mermaid]
+.De la chaîne de requête au stockage
+----
+flowchart LR
+    Q["?q=name:startWith:Al"] --> S["SearchSchema de StudentView<br/>noyau : liste blanche, types, limites"]
+    S --> SQ["SearchQuery<br/>contrôlée et typée"]
+    SQ --> B{"SearchBackend"}
+    B --> J["JPA<br/>Specification"]
+    B --> MO["MongoDB<br/>Criteria"]
+    B --> ES["Elasticsearch<br/>Query DSL"]
+    B --> N["Neo4j<br/>Cypher"]
+    B --> C["Cassandra<br/>CQL, sans ALLOW FILTERING"]
+    B --> R["Redis<br/>index secondaires"]
+    B --> M["InMemory<br/>tests, référence"]
+----
+
+. Le noyau lit, contrôle et convertit la requête avec le `SearchSchema` du modèle de lecture : seulement les champs `@Queryable`, seulement leurs opérateurs, des valeurs du bon type, dans les limites.
+. Le résultat est une `SearchQuery` typée.
+. Un `SearchBackend` ne fait que la traduire pour un stockage.
+  Il construit la requête avec l'API de son stockage (JPA Criteria, critères MongoDB et Cassandra, Query DSL, paramètres Cypher) : une valeur n'est jamais collée dans une chaîne de requête.
+
+== Le `Searcher`
+
+Un `Searcher` réunit un schéma et un moteur.
+Créez-le une seule fois, au démarrage, depuis la fabrique de votre stockage :
+
+[source,java]
+----
+// JPA: the repository is given too
+Searcher<StudentEntity> search = searches.searcher(StudentView.class, repository, StudentEntity.class);
+
+// MongoDB, Elasticsearch, Neo4j, Cassandra, Redis
+Searcher<StudentCardDocument> cards = searches.searcher(StudentCardView.class, StudentCardDocument.class);
+----
+
+IMPORTANT: Le `Searcher` contrôle le schéma par rapport au stockage dès sa création.
+Un champ `@Queryable` auquel le stockage ne sait pas répondre arrête l'application au démarrage : chemin inconnu, autre type, opérateur que le stockage ne sait pas lancer.
+Il n'échoue jamais à la première requête d'un client.
+
+[cols="2,3"]
+|===
+|Méthode |Réponse
+
+|`search(filter, pageQuery)`
+|une page avec un total (`PagedResult`)
+
+|`scroll(filter, cursorQuery)`
+|les résultats suivants et un curseur, sans total (`CursorPage`). Marche avec tous les stockages.
+
+|`list(filter)`
+|tous les résultats, dans les limites
+
+|`distinctValues(attribute, prefix, pageQuery)`
+|les valeurs distinctes d'un champ texte qui commencent par un préfixe : l'autocomplétion
+
+|`attributes()`
+|les champs cherchables, pour un endpoint `search-fields`
+|===
+
+== Les limites
+
+[cols="2,1,3"]
+|===
+|Propriété |Par défaut |Rôle
+
+|`barkous.search.max-criteria`
+|`10`
+|les critères d'une requête
+
+|`barkous.search.max-value-length`
+|`100`
+|la longueur d'une valeur cherchée
+
+|`barkous.search.max-page-size`
+|`100`
+|la taille de page ; une taille plus grande y est ramenée
+|===
+
+== Tester sans base de données
+
+Dans les tests en Java pur, `InMemorySearchBackend` lance les mêmes requêtes sur une liste.
+C'est le comportement de référence du langage.
+
+[source,java]
+----
+Searcher<StudentView> search = new Searcher<>(
+        SearchSchema.of(StudentView.class), new InMemorySearchBackend<>(StudentView.class, () -> students), SearchLimits::defaults);
+
+assertThat(search.list("name:startWith:Al")).extracting(StudentView::name).containsExactly("Alan", "Alice");
+----
+
+== Ensuite
+
+Chaque stockage sait lancer une partie différente du langage : voir xref:search-backends.adoc[Les moteurs de recherche].

@@ -1,0 +1,83 @@
+= Frequently asked questions
+:description: Short answers to the questions people ask about Barkous.
+
+== Do I have to use DDD and CQRS everywhere?
+
+No.
+Use aggregates, commands and queries for the core of your business, where the rules are.
+Use the xref:crud.adoc[ready-made CRUD] for reference data with few rules.
+Move a CRUD module to commands and queries when real rules appear.
+
+== Why is my domain service not a bean?
+
+Barkous declares the jMolecules `@Service` classes found in the packages of your `@SpringBootApplication`.
+Check that:
+
+* the class has `org.jmolecules.ddd.annotation.Service`, not the Spring `@Service`;
+* it is under the package of the application class;
+* `barkous.domain-services.enabled` is not `false`.
+
+== The application refuses to start: "Barkous security is enabled but the security feature is not on the classpath"
+
+A web application must be protected.
+Add the `security` feature (`requireFeature("security")`, or `spring-boot-starter-security-oauth2-resource-server` with Maven).
+For local work only, set `barkous.security.enabled=false` with the `local`, `dev` or `test` profile.
+
+== The application refuses to start because of a `@Queryable` field
+
+The `Searcher` checks the search contract against the storage at startup.
+The message names the field and the reason, for example:
+
+----
+StudentView.name: the path fullName does not exist on StudentEntity
+StudentCardView.name: StudentCardDocument.name must be a Keyword field to be searched
+----
+
+Fix the `path`, the type, or the mapping of the storage.
+See xref:search-backends.adoc[Search backends] for what each storage accepts.
+
+== A search gets a 400. Why?
+
+Search is closed by default.
+A 400 means the field is not `@Queryable`, the operator is not allowed on it, the value has the wrong type, the query does not follow `field:operator:value[:logic]`, a limit is passed, or the storage cannot run it (`or` on Cassandra, for example).
+The `errors` of the answer say which one.
+
+== I get a `LazyInitializationException`
+
+Open-in-view is off, so a lazy relation cannot be loaded after the transaction.
+With the CRUD, list the relation in `fetchedRelations()`.
+With CQRS, return a view built inside the query handler, not an entity.
+See xref:transactions.adoc[Transactions and sessions].
+
+== My listener does not see the event in a test
+
+`@ApplicationModuleListener` runs after the commit, in another thread.
+Wait with Awaitility: `await().until(...)`.
+Never use `Thread.sleep`.
+
+== Spring Modulith says a module uses a hidden type
+
+Only the root package, `domain.aggregate`, `domain.valueobject` and `domain.event` of a module are public.
+Use an event, a public `@ApplicationRing` interface, or a reversed port.
+See xref:communication.adoc[How modules talk].
+
+== Can I use Barkous with Maven?
+
+Yes.
+The libraries of each feature are optional dependencies: add the Spring Boot starters of the features you use.
+See xref:getting-started.adoc#with-maven[With Maven].
+
+== Can I use Kotlin?
+
+Barkous is written in Java and tested with Java.
+Kotlin should work, as with any Spring library, but it is not tested.
+
+== Is it ready for production?
+
+Barkous is young ({barkous-version}).
+Each feature is tested, the storage backends on real servers, and the example follows every rule.
+Read the changes before you upgrade, until a stable 1.0 is out.
+
+== Where do I ask a question or report a bug?
+
+Open an issue on {issues-url}[GitHub].

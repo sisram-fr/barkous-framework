@@ -110,7 +110,7 @@ relations.
 
 - Workflows: `build.yml` (format, tests, coverage of the new code, Semgrep, SonarQube on pushes to
   `develop` only, quality report),
-  `secrets.yml` (gitleaks on new commits), `ci-gate.yml`, `security.yml` (every Monday: whole
+  `secrets.yml` (gitleaks on new commits), `docs.yml` (Antora site), `ci-gate.yml`, `security.yml` (every Monday: whole
   history, full Semgrep, OWASP). Shared jobs are reusable workflows named `_*.yml`.
 - No CodeQL (no license). SARIF upload and dependency review only run when the repository is
   public.
@@ -132,10 +132,18 @@ relations.
 
 ## Documentation
 
-- `README.md`: what Barkous is, how to use it, the rules. Keep it short.
+- `docs/`: the full documentation, an Antora site in English (`docs/en`) and French (`docs/fr`).
+  A page has the same file name in both languages; change both. A section linked from another
+  page gets an explicit id (`[#errors]`), the same in both languages. Build it with
+  `cd docs && npm ci && npm run build`: it must end with no warning.
+- `.github/workflows/docs.yml` builds the site on pull requests and publishes it to GitHub Pages
+  from `develop` (public repository only).
+- `README.md` and `README.fr.md`: short. What Barkous is, a quick start, a link to the site. Keep
+  only the SonarQube badge, the technology badges and the LinkedIn link.
 - `example/README.md`: the example explained with diagrams, the mistakes the build catches, how to
   run it.
-- Update both when a behaviour, a rule or a module changes.
+- Update the docs (both languages) and `example/README.md` when a behaviour, a rule or a module
+  changes.
 
 ## Tooling notes
 

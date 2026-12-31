@@ -1,0 +1,107 @@
+= Fonctionnalités et auto-configurations
+:description: Chaque fonctionnalité du starter, les bibliothèques qu'elle apporte, quand elle s'active et les beans qu'elle déclare.
+
+`barkous-spring-boot-starter` est un seul artefact, avec une auto-configuration par fonctionnalité.
+Une fonctionnalité s'active toute seule quand ses bibliothèques sont dans le classpath.
+Aucun `@ComponentScan` ni `@Import` n'est nécessaire.
+
+== Comment les fonctionnalités sont publiées
+
+Les bibliothèques de chaque fonctionnalité forment une *variante de fonctionnalité* Gradle (feature variant).
+Dans le POM publié, ce sont des dépendances optionnelles (Maven `<optional>`).
+
+* Avec Gradle, `requireFeature("security")` apporte les bibliothèques de la fonctionnalité.
+* Avec Maven, ajoutez vous-même le starter Spring Boot de la fonctionnalité.
+
+Chaque bean ci-dessous est `@ConditionalOnMissingBean` : déclarez votre propre bean pour le remplacer.
+
+== Les fonctionnalités
+
+[cols="1,2,2,3"]
+|===
+|Fonctionnalité |Bibliothèques |S'active quand |Beans principaux
+
+|toujours
+|`barkous-kernel`, l'auto-configuration Spring Boot
+|toujours
+|`CommandBus`, `QueryBus`, `DomainEventPublisher` ; les classes `@Service` jMolecules de l'application comme beans (`barkous.domain-services.enabled`, `true` par défaut)
+
+|`web`
+|`spring-boot-starter-webmvc`, `spring-boot-starter-validation`
+|une application web servlet avec Spring MVC
+|`BarkousExceptionHandler` (réponses `ErrorPayload`), `PageQueryArgumentResolver`
+
+|`data`
+|`spring-boot-starter-data-jpa`
+|Spring Data JPA et une `EntityManagerFactory`
+|`JpaSearchFactory`, le gestionnaire des erreurs de base de données ; l'open-in-view désactivé
+
+|`mongodb`
+|`spring-boot-starter-data-mongodb`
+|un bean `MongoOperations`
+|`MongoSearchFactory`
+
+|`elasticsearch`
+|`spring-boot-starter-data-elasticsearch`
+|un bean `ElasticsearchOperations`
+|`ElasticsearchSearchFactory`
+
+|`neo4j`
+|`spring-boot-starter-data-neo4j`
+|des beans `Neo4jOperations`, `Neo4jClient` et `Neo4jMappingContext`
+|`Neo4jSearchFactory`
+
+|`cassandra`
+|`spring-boot-starter-data-cassandra`
+|un bean `CassandraOperations`
+|`CassandraSearchFactory`
+
+|`redis`
+|`spring-boot-starter-data-redis`
+|un bean `RedisKeyValueTemplate`
+|`RedisSearchFactory`
+
+|`security`
+|`spring-boot-starter-security-oauth2-resource-server`, Caffeine
+|une application web servlet avec Spring Security et la classe `JwtDecoder`
+|la chaîne de filtres de sécurité, `CurrentUser`, le convertisseur JWT, les réglages CORS, les réponses 401 et 403 en `ErrorPayload`, le cache du `UserDirectory`
+
+|`restClient`
+|`spring-cloud-starter-openfeign`
+|OpenFeign est dans le classpath
+|`BearerTokenRelayInterceptor`
+
+|`oauth2Client`
+|`spring-boot-starter-security-oauth2-client`
+|`barkous.rest-client.oauth2.client-registration-id` est réglé
+|le `MachineTokenProvider` (`client_credentials`)
+
+|`batch`
+|`spring-boot-starter-batch-jdbc`, Spring Web
+|Spring Batch et un `JobRepository`
+|`asyncJobOperator`, `JobSummaryMapper`, le convertisseur de codes de sortie
+|===
+
+== Le garde-fou de sécurité
+
+Une auto-configuration à part contrôle qu'une application web est protégée.
+Sauf si `barkous.security.enabled=false`, l'application refuse de démarrer quand la fonctionnalité de sécurité manque :
+
+----
+Barkous security is enabled but the security feature is not on the classpath. Add
+org.springframework.boot:spring-boot-starter-oauth2-resource-server (or requireFeature("security")
+on barkous-spring-boot-starter), or set barkous.security.enabled=false in a local, dev or test profile.
+----
+
+== Les classes d'auto-configuration
+
+Pour référence, les classes listées dans `META-INF/spring/org.springframework.boot.autoconfigure.AutoConfiguration.imports` :
+
+* `BarkousCqrsAutoConfiguration`, `BarkousDomainServicesAutoConfiguration`
+* `BarkousWebAutoConfiguration`
+* `BarkousDataAutoConfiguration`, `BarkousMongoSearchAutoConfiguration`, `BarkousElasticsearchSearchAutoConfiguration`, `BarkousNeo4jSearchAutoConfiguration`, `BarkousCassandraSearchAutoConfiguration`, `BarkousRedisSearchAutoConfiguration`
+* `BarkousSecurityAutoConfiguration`, `BarkousSecurityGuardAutoConfiguration`
+* `BarkousRestClientAutoConfiguration`
+* `BarkousBatchAutoConfiguration`
+
+Les tests du starter tournent avec toutes les bibliothèques dans le classpath, et en retirent une avec `FilteredClassLoader` pour contrôler que sa fonctionnalité reste alors éteinte.

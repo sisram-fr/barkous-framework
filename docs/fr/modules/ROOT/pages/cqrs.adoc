@@ -1,0 +1,141 @@
+= Commandes et requêtes
+:description: Le CommandBus et le QueryBus envoient chaque message à son seul handler, dans une transaction.
+
+Barkous sépare les écritures et les lectures (CQRS).
+Une *commande* change l'état ; une *requête* le lit.
+Les adaptateurs (contrôleurs REST, batchs, listeners) les envoient par un bus, jamais en appelant un handler directement.
+
+[source,mermaid]
+.Une commande et une requête par leur bus
+----
+sequenceDiagram
+    participant C as Controller
+    participant CB as CommandBus
+    participant QB as QueryBus
+    participant H as Handler
+    participant DB as Database
+
+    C->>CB: dispatch(EnrollStudentCommand)
+    Note over CB,DB: transaction en lecture et écriture
+    CB->>H: handle(command)
+    H->>DB: save
+    CB-->>C: StudentId
+    C->>QB: ask(GetStudentQuery)
+    Note over QB,DB: transaction en lecture seule
+    QB->>H: handle(query)
+    H->>DB: select
+    QB-->>C: StudentView
+----
+
+== La commande
+
+Une commande est un record qui porte le nom de l'intention.
+Son paramètre de type est ce que renvoie le handler.
+
+[source,java]
+----
+public record EnrollStudentCommand(String name, String email) implements Command<StudentId> {}
+
+public record RenameStudentCommand(StudentId id, String name) implements Command<Void> {}
+----
+
+== Le handler de commande
+
+Une commande a exactement un handler.
+Déclarez-le comme bean Spring : le `CommandBus` le trouve grâce à son type générique.
+
+[source,java]
+----
+@Service
+class EnrollStudentHandler implements CommandHandler<EnrollStudentCommand, StudentId> {
+
+    @Override
+    public StudentId handle(EnrollStudentCommand command) throws DomainException {
+        Student student = enrollment.enroll(
+                command.name(), Email.of(command.email()), currentUser.usernameOr("system"));
+        students.save(student);
+        events.publishEventsOf(student);
+        return student.getId();
+    }
+}
+----
+
+Le handler coordonne ; le domaine décide.
+Un handler type :
+
+. récupère ce dont le domaine a besoin (l'utilisateur courant, l'horloge, d'autres agrégats) ;
+. appelle l'agrégat ou le service du domaine ;
+. enregistre le résultat par le port de dépôt ;
+. publie les événements de l'agrégat.
+
+== La requête et son handler
+
+Une requête est aussi un record.
+Son handler renvoie en général des modèles de lecture (des vues), pas des agrégats.
+
+[source,java]
+----
+public record SearchStudentsQuery(@Nullable String filter, PageQuery pageQuery)
+        implements Query<PagedResult<StudentView>> {}
+
+@Service
+class SearchStudentsHandler implements QueryHandler<SearchStudentsQuery, PagedResult<StudentView>> {
+    private final StudentReadModel readModel;
+
+    @Override
+    public PagedResult<StudentView> handle(SearchStudentsQuery query) {
+        return readModel.search(query.filter(), query.pageQuery());
+    }
+}
+----
+
+`StudentReadModel` est un port de l'anneau application (`application.port`).
+Un adaptateur lit le stockage directement en vues, sans charger d'agrégats.
+
+== Les bus
+
+[source,java]
+----
+StudentId id = commands.dispatch(new EnrollStudentCommand(name, email));
+StudentView view = queries.ask(new GetStudentQuery(id));
+----
+
+[cols="1,3"]
+|===
+|Bus |Comportement
+
+|`CommandBus.dispatch`
+|lance le handler dans une transaction en lecture et écriture
+
+|`QueryBus.ask`
+|lance le handler dans une transaction en lecture seule
+|===
+
+* Une `DomainException` ou toute exception d'exécution annule la transaction.
+* Sans gestionnaire de transactions (pas de base de données), le handler tourne tel quel.
+* Les handlers sont collectés au démarrage. Deux handlers pour le même message arrêtent l'application.
+* Un message sans handler lève `MissingHandlerException`.
+
+Comme le bus ouvre la transaction, un handler n'a besoin d'aucun `@Transactional`.
+La transaction est fermée quand le contrôleur reçoit le résultat : le contrôleur ne lance donc aucun SQL.
+Voir xref:transactions.adoc[Transactions et sessions].
+
+== Les règles contrôlées par le build
+
+* Les commandes, les requêtes et les événements n'ont que des champs `final` (`messagesAreImmutable()`). Les records sont le plus simple.
+* Une commande et son handler vivent dans `application.command`, une requête et son handler dans `application.query` (`messagesAndHandlersAreNamed()`).
+* Les handlers vivent dans l'anneau application (`handlersLiveInTheApplication()`).
+* L'anneau application n'utilise aucune bibliothèque de persistance, de web ou de JSON (`applicationHasNoInfrastructure()`).
+
+== L'utilisateur courant
+
+Le port `CurrentUser` du noyau dit qui lance le cas d'usage.
+Utilisez-le dans l'anneau application, et donnez au domaine une simple valeur :
+
+[source,java]
+----
+String enrolledBy = currentUser.usernameOr("system");
+----
+
+La fonctionnalité de sécurité l'implémente avec Spring Security.
+Un test peut donner un utilisateur fixe.

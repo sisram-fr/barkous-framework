@@ -1,0 +1,229 @@
+= Le domaine
+:description: Agrégats, identifiants typés, objets valeur, événements du domaine, services du domaine, ports de dépôt et erreurs métier, en Java pur.
+
+Le domaine contient les règles métier.
+C'est du Java pur : seulement Java, le noyau Barkous (`barkous-kernel`) et les annotations jMolecules.
+Ni Spring, ni JPA, ni JSON : la règle `domainIsPlainJava()` le contrôle.
+Le domaine se teste donc en Java pur, sans Spring, en quelques millisecondes.
+
+[source,mermaid]
+.Les briques d'un domaine
+----
+classDiagram
+    direction LR
+    class Student {
+        <<aggregate root>>
+        StudentId id
+        String name
+        Email email
+        enroll(...)$ Student
+        rename(String, Clock)
+    }
+    class StudentId {
+        <<typed id>>
+        UUID value
+    }
+    class Email {
+        <<value object>>
+        String value
+        of(String)$ Email
+    }
+    class StudentEnrolledEvent {
+        <<domain event>>
+    }
+    class StudentEnrollmentService {
+        <<domain service>>
+        enroll(...) Student
+    }
+    class StudentRepository {
+        <<repository port>>
+        save(Student)
+        existsByEmail(Email)
+    }
+    Student --> StudentId
+    Student --> Email
+    Student ..> StudentEnrolledEvent : enregistre
+    StudentEnrollmentService ..> StudentRepository : utilise
+    StudentEnrollmentService ..> Student : crée
+----
+
+== La racine d'agrégat
+
+Étendez `BaseAggregateRoot`.
+L'agrégat change son état par des méthodes qui portent un nom métier, contrôle ses règles, et enregistre un événement à chaque changement avec `registerEvent`.
+
+[source,java]
+----
+public class Student extends BaseAggregateRoot<Student, StudentId> {
+
+    public static Student enroll(String name, Email email, String enrolledBy, Clock clock)
+            throws DomainException {
+        Student student = new Student(StudentId.generate(), checkName(name), email, LocalDate.now(clock));
+        student.registerEvent(new StudentEnrolledEvent(
+                student.id, student.name, email.value(), enrolledBy, clock.instant()));
+        return student;
+    }
+
+    /** Rebuilds a stored student. Used by the persistence adapter only: no rule, no event. */
+    public static Student restore(StudentId id, String name, Email email, LocalDate enrolledOn) {
+        return new Student(id, name, email, enrolledOn);
+    }
+
+    public void rename(String newName, Clock clock) throws DomainException {
+        this.name = checkName(newName);
+        registerEvent(new StudentRenamedEvent(id, name, clock.instant()));
+    }
+}
+----
+
+* `pullDomainEvents()` renvoie les événements enregistrés et les oublie : chaque événement n'est publié qu'une fois.
+* Le handler les publie après l'enregistrement : `events.publishEventsOf(student)`.
+* Utilisez deux fabriques : l'une contrôle les règles et enregistre un événement (`enroll`), l'autre reconstruit simplement un agrégat enregistré (`restore`).
+* Le domaine reçoit l'heure d'une `Clock` et l'utilisateur sous forme de simple `String` : il ne sait pas comment les utilisateurs s'authentifient.
+
+== L'identifiant typé
+
+Un identifiant typé enveloppe une valeur brute : l'identifiant d'un agrégat ne peut pas être confondu avec un autre.
+
+[source,java]
+----
+public record StudentId(UUID value) implements TypedId<UUID> {
+    public static StudentId generate() {
+        return new StudentId(UUID.randomUUID());
+    }
+}
+----
+
+Les autres modules gardent cet identifiant, jamais l'agrégat : c'est pour cela que `domain.aggregate` est public.
+
+== L'objet valeur
+
+Un objet valeur n'a pas d'identité.
+Il est contrôlé à sa création et ne change jamais.
+Marquez-le avec le `@ValueObject` de jMolecules.
+
+[source,java]
+----
+@ValueObject
+public final class Email {
+    private final String value;
+
+    public static Email of(String text) throws DomainException {
+        String value = text.trim().toLowerCase(Locale.ROOT);
+        if (!FORMAT.matcher(value).matches()) {
+            throw new DomainException("This is not a valid email address: " + text, AlertLevel.ERROR);
+        }
+        return new Email(value);
+    }
+    // value(), equals, hashCode
+}
+----
+
+Un record suffit souvent pour un objet valeur.
+
+== L'événement du domaine
+
+Un événement du domaine est un fait, nommé au passé, sous forme d'un record qui implémente le `DomainEvent` de jMolecules.
+
+[source,java]
+----
+public record StudentEnrolledEvent(
+        StudentId studentId, String name, String email, String enrolledBy, Instant occurredOn)
+        implements DomainEvent {}
+----
+
+Il vit dans `domain.event` du module qui le publie, et n'a que des champs `final`.
+Voir xref:events.adoc[Les événements du domaine] pour publier et écouter.
+
+== Le service du domaine
+
+Une règle qui ne tient pas dans un seul agrégat va dans un service du domaine.
+« Un email, un étudiant » porte sur tous les étudiants, c'est donc un service du domaine :
+
+[source,java]
+----
+@org.jmolecules.ddd.annotation.Service
+public class StudentEnrollmentService {
+    private final StudentRepository students;
+    private final Clock clock;
+
+    public StudentEnrollmentService(StudentRepository students, Clock clock) {
+        this.students = students;
+        this.clock = clock;
+    }
+
+    public Student enroll(String name, Email email, String enrolledBy) throws DomainException {
+        if (students.existsByEmail(email)) {
+            throw new DomainException("A student is already enrolled with this email", AlertLevel.ERROR);
+        }
+        return Student.enroll(name, email, enrolledBy, clock);
+    }
+}
+----
+
+Barkous déclare chaque `@Service` jMolecules des packages de votre application comme bean Spring : le domaine n'importe donc jamais Spring.
+Désactivez-le avec `barkous.domain-services.enabled=false`.
+
+Un calcul qui a besoin des données de plusieurs modules est aussi un service du domaine : `ReportCardCalculationService`, dans l'exemple, n'a aucune dépendance.
+
+== Le port de dépôt
+
+Le domaine déclare ce dont il a besoin pour enregistrer et retrouver les agrégats.
+Un adaptateur de l'infrastructure l'implémente.
+
+[source,java]
+----
+@Repository   // org.jmolecules.ddd.annotation.Repository
+public interface StudentRepository {
+    void save(Student student);
+
+    Optional<Student> findById(StudentId id);
+
+    boolean existsByEmail(Email email);
+}
+----
+
+== Les erreurs métier
+
+[cols="1,1,3"]
+|===
+|Exception |Réponse HTTP |Quand
+
+|`DomainException`
+|400
+|une règle métier refuse l'opération. Elle est vérifiée (checked) : le compilateur vous oblige à la traiter.
+
+|`NotFoundException`
+|404
+|l'objet n'existe pas : `NotFoundException.of("Student", id)`.
+
+|`InfrastructureException`
+|500 ou 503
+|un problème technique (base de données, service distant, fichier). Non vérifiée ; les détails restent dans les logs.
+|===
+
+Chaque exception porte une liste d'`ErrorMessage` (message, champ, valeur, et un `AlertLevel` : `INFO`, `WARN`, `ERROR` ou `CRITICAL`).
+La fonctionnalité web la transforme en `ErrorPayload` ; voir xref:rest-api.adoc#errors[Les erreurs].
+
+[source,java]
+----
+throw new DomainException(List.of(
+        new ErrorMessage("The name is required", "name", "", AlertLevel.ERROR),
+        new ErrorMessage("The email is already used", "email", email, AlertLevel.ERROR)));
+----
+
+== Tester le domaine
+
+[source,java]
+----
+class StudentTest {
+    private final Clock clock = Clock.fixed(Instant.parse("2026-09-01T08:00:00Z"), ZoneOffset.UTC);
+
+    @Test
+    void enrollingRecordsAStudentEnrolledEvent() throws DomainException {
+        Student student = Student.enroll("Ada", Email.of("ada@example.org"), "alice", clock);
+
+        assertThat(student.pullDomainEvents()).singleElement().isInstanceOf(StudentEnrolledEvent.class);
+    }
+}
+----

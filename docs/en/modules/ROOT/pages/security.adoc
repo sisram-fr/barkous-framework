@@ -1,0 +1,156 @@
+= Security
+:description: On by default: an OAuth2 resource server that works with any OpenID Connect provider.
+
+Security is *on by default*.
+With the `security` feature, the application is an OAuth2 resource server: every request needs a valid JWT access token, except the public paths.
+Any OpenID Connect provider works.
+Keycloak is the one recommended by sqidram.
+
+IMPORTANT: A web application without the `security` feature refuses to start.
+A forgotten dependency must never leave an API open.
+
+== Configure the provider
+
+[source,yaml]
+----
+spring.security.oauth2.resourceserver.jwt:
+  issuer-uri: https://idp.example.com/realms/my-realm
+  audiences: my-api
+barkous.security.identity-provider:
+  type: keycloak      # keycloak | entra-id | generic
+  client-id: my-api   # Keycloak: also reads the roles of this client
+----
+
+Spring Security checks the signature, the issuer, the expiry and the audience of the token.
+Barkous reads the user name and the roles from it.
+
+== Identity provider presets
+
+[cols="1,2,2"]
+|===
+|Type |User name from |Roles from
+
+|`keycloak`
+|`preferred_username`, `email`, `sub`
+|`realm_access.roles`, `resource_access.<client-id>.roles`
+
+|`entra-id`
+|`preferred_username`, `upn`, `email`, `oid`, `sub`
+|`roles`
+
+|`generic` (default)
+|`email`, `preferred_username`, `username`, `sub`
+|`roles`
+|===
+
+The first claim found wins.
+Change the claims with `principal-claims` and `roles-claims` (dotted paths), or declare your own `IdentityProviderProfile` bean.
+Roles get the `ROLE_` prefix (`authority-prefix`), so `hasRole('TEACHER')` works.
+
+[source,mermaid]
+.From the token to the user
+----
+flowchart LR
+    T["JWT access token"] --> V["Spring Security<br/>signature, issuer, expiry, audience"]
+    V --> P["IdentityProviderProfile<br/>user name and roles"]
+    P --> D{"UserDirectory bean?"}
+    D -->|no| U["AuthenticatedUser<br/>from the token"]
+    D -->|yes| C["cached profile<br/>from your system"]
+    C --> U
+----
+
+== Use it in code
+
+[source,java]
+----
+@PostMapping
+@PreAuthorize("hasRole('STUDENT_ADMIN')")
+public ResponseEntity<EnrolledStudent> enroll(@Valid @RequestBody EnrollStudentRequest request,
+                                              @AuthenticationPrincipal AuthenticatedUser user) { ... }
+----
+
+In the application ring, use the `CurrentUser` port of the kernel instead: `currentUser.usernameOr("system")`.
+The domain gets the user as a plain value.
+
+== Your own users and rights
+
+If your users and rights live in your own system (a database, an internal API), implement the `UserDirectory` port of the kernel and declare it as a bean:
+
+[source,java]
+----
+@Component
+class DatabaseUserDirectory implements UserDirectory {
+    @Override
+    public Optional<UserProfile> findByUsername(String username) {
+        return users.findByUsername(username).map(this::toProfile);
+    }
+}
+----
+
+* Each authenticated request then gets this profile: id, names, email, technical roles, the roles of each module (`ModuleAccess`) and the groups.
+* A user unknown to the directory is refused.
+* The profiles are cached: `barkous.security.user-directory.cache-ttl` (5 minutes, `0` turns the cache off) and `cache-max-size` (10,000).
+
+== Public paths
+
+By default, only `/actuator/health`, `/actuator/health/**` and `/error` are public.
+Add your own:
+
+[source,yaml]
+----
+barkous.security.public-paths: /actuator/health,/actuator/health/**,/error,/api/v1/public/**
+----
+
+[#without-security]
+== Without security
+
+For local work, security can be turned off:
+
+[source,yaml]
+----
+barkous.security.enabled: false
+----
+
+* It is only accepted with the `local`, `dev` or `test` profile (`barkous.security.disable-allowed-profiles`). Otherwise the application refuses to start.
+* Every request then runs as `barkous.security.dev-user` (`dev-user`, with the `authorities` you list).
+  This user is set in the configuration and never read from a request header.
+
+== CORS
+
+No origin is allowed by default.
+List the web applications that may call the API:
+
+[source,yaml]
+----
+barkous.security.cors:
+  allowed-origins: https://app.example.com,http://localhost:5173   # scheme://host[:port]
+  allowed-origin-patterns: https://*.example.com                    # sub-domains of one domain
+----
+
+The application refuses to start when:
+
+* an origin is `*` or `null`, has a path or a trailing slash;
+* a pattern matches every site;
+* with `allow-credentials: true`, `*` is used in `allowed-headers`, `allowed-methods` or `exposed-headers`.
+
+=== A public API
+
+An API that any web site may call says it on purpose:
+
+[source,yaml]
+----
+barkous.security.cors:
+  allow-any-origin: true   # Access-Control-Allow-Origin: *
+----
+
+It is safe for an API that uses Bearer tokens: the browser never sends the token by itself.
+It is refused with `allow-credentials: true` and with a list of origins, and a warning is logged at startup.
+
+== Error answers
+
+A missing or invalid token gets a 401, a missing role a 403.
+Both use the same `ErrorPayload` body as every other error; see xref:rest-api.adoc#errors[Errors].
+
+== All the settings
+
+See xref:configuration.adoc#security[`barkous.security.*`].

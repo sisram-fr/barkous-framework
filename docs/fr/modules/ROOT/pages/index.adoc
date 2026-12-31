@@ -1,0 +1,107 @@
+= Barkous Framework
+:navtitle: Accueil
+:description: Une base Spring Boot pour les applications métier, construites avec le DDD, l'architecture hexagonale et le CQRS.
+
+image::barkous-framework-logo.png[Logo de Barkous,160,160,role=right]
+
+*Barkous* est une base pour les applications métier Spring Boot.
+Il vous donne les briques du Domain-Driven Design (DDD), les commandes et les requêtes (CQRS), et des fonctionnalités techniques prêtes à l'emploi.
+Il contrôle aussi votre architecture à chaque build : la conception reste propre quand le code grandit.
+
+Barkous suit l'https://herbertograca.com/2017/11/16/explicit-architecture-01-ddd-hexagonal-onion-clean-cqrs-how-i-put-it-all-together/[Explicit Architecture] d'Herberto Graça : le DDD, l'architecture hexagonale (ports et adaptateurs), les anneaux de l'oignon et le CQRS, réunis.
+
+[TIP]
+====
+Vous découvrez Barkous ? Lisez xref:getting-started.adoc[Installer Barkous], puis suivez xref:first-module.adoc[Écrire son premier module].
+L'xref:example.adoc[exemple de l'école] montre une application complète.
+====
+
+== Ce que vous obtenez
+
+[cols="1,3"]
+|===
+|Brique |Rôle
+
+|*Types DDD*
+|Des racines d'agrégat qui enregistrent des événements, des identifiants typés, des objets valeur, des services du domaine et des ports de dépôt. Ils restent du Java pur : votre domaine n'importe jamais Spring.
+
+|*CQRS*
+|Un `CommandBus` et un `QueryBus` envoient chaque message à son seul handler, dans une transaction (en lecture seule pour une requête).
+
+|*Contrôles d'architecture*
+|Des règles ArchUnit et une stratégie Spring Modulith. Elles font échouer le build quand un anneau, un module ou un nom casse les règles.
+
+|*Fonctionnalités prêtes à l'emploi*
+|Les erreurs REST, la pagination, la recherche sûre sur six types de stockage, la sécurité avec tout fournisseur OpenID Connect, les clients REST et les batchs. Chaque fonctionnalité s'active toute seule.
+
+|*CRUD prêt à l'emploi*
+|Un service et un contrôleur REST pour les données de référence, les parties simples d'une application.
+|===
+
+== À quoi ça ressemble
+
+Un contrôleur transforme une requête HTTP en commande.
+Le handler laisse le domaine décider, enregistre le résultat et publie les événements.
+Les autres modules réagissent après le commit.
+
+[source,mermaid]
+.Une commande, du contrôleur aux autres modules
+----
+flowchart LR
+    C["Contrôleur<br/>(infrastructure)"] -->|"CommandBus"| H["Handler<br/>(application)"]
+    H --> D["Agrégat et service du domaine<br/>(domaine, Java pur)"]
+    H --> R["Port de dépôt<br/>(domaine)"]
+    A["Adaptateur JPA<br/>(infrastructure)"] -.->|implémente| R
+    H -->|"événements, après le commit"| L["Listener<br/>(un autre module)"]
+----
+
+[source,java]
+----
+@PostMapping
+@PreAuthorize("hasRole('STUDENT_ADMIN')")
+public ResponseEntity<EnrolledStudent> enroll(@Valid @RequestBody EnrollStudentRequest request)
+        throws DomainException {
+    StudentId id = commands.dispatch(new EnrollStudentCommand(request.name(), request.email()));
+    return ResponseEntity.created(URI.create("/api/v1/students/" + id))
+            .body(new EnrolledStudent(id.value()));
+}
+----
+
+== Les modules de Barkous
+
+[cols="1,3"]
+|===
+|Module |Contenu
+
+|`barkous-kernel`
+|Java pur, sans Spring. Les types DDD et CQRS, la pagination, la recherche, les erreurs, les ports de sécurité. Votre domaine ne dépend que de ce module.
+
+|`barkous-spring-boot-starter`
+|La partie Spring : une auto-configuration par fonctionnalité. Aucun `@ComponentScan` n'est nécessaire.
+
+|`barkous-archunit`
+|Les règles d'architecture (`BarkousArchitectureRules`) et la stratégie Spring Modulith (`BarkousModuleDetectionStrategy`), pour vos tests.
+
+|`example/student`
+|L'application de référence : étudiants, cours, notes et bulletins.
+|===
+
+== Versions
+
+Barkous {barkous-version} tourne sur Java {java-version}, Spring Boot {spring-boot-version}, Spring Cloud {spring-cloud-version} et Spring Modulith {spring-modulith-version}.
+Il est construit avec Gradle {gradle-version}.
+
+== Et ensuite
+
+* xref:concepts.adoc[L'Explicit Architecture] : les idées derrière Barkous.
+* xref:modules.adoc[Les modules métier] et xref:communication.adoc[Comment les modules se parlent] : comment découper une application.
+* xref:search.adoc[La recherche sûre] : laisser les clients filtrer et trier, sans risque.
+* xref:security.adoc[La sécurité] : active par défaut, avec tout fournisseur d'identité.
+* xref:configuration.adoc[Les propriétés de configuration] : tous les réglages `barkous.*`.
+
+== À propos
+
+Barkous est une œuvre originale de Said LASRAM (https://github.com/sisram-fr[sqidram]), écrite à partir de zéro.
+Il est libre et open source, sous xref:license.adoc[licence Apache 2.0].
+
+Le code est sur {repo-url}[GitHub], et l'auteur sur {linkedin-url}[LinkedIn].

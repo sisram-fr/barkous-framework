@@ -1,0 +1,43 @@
+= Contribuer
+:description: Comment signaler un bug, proposer un changement et envoyer une pull request.
+
+Les contributions sont les bienvenues : signalements de bugs, idées, code, documentation, traductions.
+
+== Signaler un bug ou demander une fonctionnalité
+
+Ouvrez une issue sur {issues-url}[GitHub].
+Pour un bug, donnez la version de Barkous, le plus petit code qui le montre, ce que vous attendiez, et ce qui s'est passé.
+
+WARNING: Ne signalez jamais un problème de sécurité dans une issue publique.
+Utilisez les avis de sécurité privés (security advisories) du dépôt GitHub.
+
+== Envoyer un changement
+
+. Faites un fork du dépôt et créez une branche depuis `develop`, nommée `<type>/<description>` en minuscules (`fix/search-limit`, `docs/batch-page`).
+. Faites le changement, avec ses tests.
+. Lancez `./gradlew spotlessApply`, puis `./gradlew clean build --no-build-cache`.
+. Ouvrez une pull request vers `develop` et remplissez la checklist du modèle.
+
+La CI doit être verte avant une fusion.
+Voir xref:ci.adoc[L'intégration continue].
+
+== Les règles du code
+
+* Le code, les commentaires, la javadoc et les messages de commit sont en anglais simple : des phrases courtes, des mots courants, une idée par phrase.
+* Chaque nouveau package reçoit un `package-info.java` avec une doc d'une ligne et `@NullMarked`.
+* Chaque règle d'architecture a un test avec un bon et un mauvais exemple, et elle est prouvée par une injection de faute dans l'exemple.
+* Le domaine est testé en Java pur, sans Spring.
+* Un moteur de recherche passe `SearchBackendContract` sur un vrai serveur.
+* Les listeners tournent dans un autre thread : les tests d'API attendent avec Awaitility, jamais avec `Thread.sleep`.
+* Ne mettez jamais un secret, un vrai mot de passe ou une URL interne dans le code : le dépôt est public.
+
+== La documentation
+
+Un changement visible change aussi la documentation, en anglais *et* en français.
+Voir xref:documentation.adoc[Cette documentation].
+
+== La licence des contributions
+
+En contribuant, vous acceptez que votre contribution soit publiée sous xref:license.adoc[licence Apache 2.0].
+Chaque fichier Java commence par la ligne de licence ; `./gradlew spotlessApply` l'ajoute à un nouveau fichier.
+Ajouter ou mettre à jour une bibliothèque veut dire mettre à jour `THIRD-PARTY-LICENSES.md`.

@@ -1,0 +1,156 @@
+= La sécurité
+:description: Active par défaut : un serveur de ressources OAuth2 qui marche avec tout fournisseur OpenID Connect.
+
+La sécurité est *active par défaut*.
+Avec la fonctionnalité `security`, l'application est un serveur de ressources OAuth2 : chaque requête a besoin d'un jeton d'accès JWT valide, sauf sur les chemins publics.
+Tout fournisseur OpenID Connect convient.
+Keycloak est celui que recommande sqidram.
+
+IMPORTANT: Une application web sans la fonctionnalité `security` refuse de démarrer.
+Une dépendance oubliée ne doit jamais laisser une API ouverte.
+
+== Configurer le fournisseur
+
+[source,yaml]
+----
+spring.security.oauth2.resourceserver.jwt:
+  issuer-uri: https://idp.example.com/realms/my-realm
+  audiences: my-api
+barkous.security.identity-provider:
+  type: keycloak      # keycloak | entra-id | generic
+  client-id: my-api   # Keycloak: also reads the roles of this client
+----
+
+Spring Security contrôle la signature, l'émetteur, l'expiration et l'audience du jeton.
+Barkous y lit le nom d'utilisateur et les rôles.
+
+== Les préréglages de fournisseurs d'identité
+
+[cols="1,2,2"]
+|===
+|Type |Nom d'utilisateur lu dans |Rôles lus dans
+
+|`keycloak`
+|`preferred_username`, `email`, `sub`
+|`realm_access.roles`, `resource_access.<client-id>.roles`
+
+|`entra-id`
+|`preferred_username`, `upn`, `email`, `oid`, `sub`
+|`roles`
+
+|`generic` (par défaut)
+|`email`, `preferred_username`, `username`, `sub`
+|`roles`
+|===
+
+Le premier claim trouvé l'emporte.
+Changez les claims avec `principal-claims` et `roles-claims` (chemins avec des points), ou déclarez votre propre bean `IdentityProviderProfile`.
+Les rôles reçoivent le préfixe `ROLE_` (`authority-prefix`) : `hasRole('TEACHER')` marche donc.
+
+[source,mermaid]
+.Du jeton à l'utilisateur
+----
+flowchart LR
+    T["Jeton d'accès JWT"] --> V["Spring Security<br/>signature, émetteur, expiration, audience"]
+    V --> P["IdentityProviderProfile<br/>nom d'utilisateur et rôles"]
+    P --> D{"bean UserDirectory ?"}
+    D -->|non| U["AuthenticatedUser<br/>depuis le jeton"]
+    D -->|oui| C["profil en cache<br/>depuis votre système"]
+    C --> U
+----
+
+== L'utiliser dans le code
+
+[source,java]
+----
+@PostMapping
+@PreAuthorize("hasRole('STUDENT_ADMIN')")
+public ResponseEntity<EnrolledStudent> enroll(@Valid @RequestBody EnrollStudentRequest request,
+                                              @AuthenticationPrincipal AuthenticatedUser user) { ... }
+----
+
+Dans l'anneau application, utilisez plutôt le port `CurrentUser` du noyau : `currentUser.usernameOr("system")`.
+Le domaine reçoit l'utilisateur sous forme de simple valeur.
+
+== Vos propres utilisateurs et droits
+
+Si vos utilisateurs et leurs droits vivent dans votre propre système (une base de données, une API interne), implémentez le port `UserDirectory` du noyau et déclarez-le comme bean :
+
+[source,java]
+----
+@Component
+class DatabaseUserDirectory implements UserDirectory {
+    @Override
+    public Optional<UserProfile> findByUsername(String username) {
+        return users.findByUsername(username).map(this::toProfile);
+    }
+}
+----
+
+* Chaque requête authentifiée reçoit alors ce profil : identifiant, noms, email, rôles techniques, rôles de chaque module (`ModuleAccess`) et groupes.
+* Un utilisateur inconnu de l'annuaire est refusé.
+* Les profils sont mis en cache : `barkous.security.user-directory.cache-ttl` (5 minutes, `0` désactive le cache) et `cache-max-size` (10 000).
+
+== Les chemins publics
+
+Par défaut, seuls `/actuator/health`, `/actuator/health/**` et `/error` sont publics.
+Ajoutez les vôtres :
+
+[source,yaml]
+----
+barkous.security.public-paths: /actuator/health,/actuator/health/**,/error,/api/v1/public/**
+----
+
+[#without-security]
+== Sans sécurité
+
+Pour travailler en local, la sécurité peut être désactivée :
+
+[source,yaml]
+----
+barkous.security.enabled: false
+----
+
+* Ce n'est accepté qu'avec le profil `local`, `dev` ou `test` (`barkous.security.disable-allowed-profiles`). Sinon, l'application refuse de démarrer.
+* Chaque requête tourne alors en tant que `barkous.security.dev-user` (`dev-user`, avec les `authorities` que vous listez).
+  Cet utilisateur est fixé dans la configuration et n'est jamais lu dans un en-tête de requête.
+
+== CORS
+
+Aucune origine n'est autorisée par défaut.
+Listez les applications web qui peuvent appeler l'API :
+
+[source,yaml]
+----
+barkous.security.cors:
+  allowed-origins: https://app.example.com,http://localhost:5173   # scheme://host[:port]
+  allowed-origin-patterns: https://*.example.com                    # sub-domains of one domain
+----
+
+L'application refuse de démarrer quand :
+
+* une origine vaut `*` ou `null`, a un chemin ou une barre oblique finale ;
+* un motif accepte tous les sites ;
+* avec `allow-credentials: true`, `*` est utilisé dans `allowed-headers`, `allowed-methods` ou `exposed-headers`.
+
+=== Une API publique
+
+Une API que n'importe quel site web peut appeler le dit exprès :
+
+[source,yaml]
+----
+barkous.security.cors:
+  allow-any-origin: true   # Access-Control-Allow-Origin: *
+----
+
+C'est sans danger pour une API qui utilise des jetons Bearer : le navigateur n'envoie jamais le jeton tout seul.
+C'est refusé avec `allow-credentials: true` et avec une liste d'origines, et un avertissement est écrit dans les logs au démarrage.
+
+== Les réponses d'erreur
+
+Un jeton manquant ou invalide reçoit une 401, un rôle manquant une 403.
+Les deux utilisent le même corps `ErrorPayload` que toutes les autres erreurs ; voir xref:rest-api.adoc#errors[Les erreurs].
+
+== Tous les réglages
+
+Voir xref:configuration.adoc#security[`barkous.security.*`].

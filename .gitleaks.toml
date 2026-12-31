@@ -12,6 +12,9 @@ paths = [
   '''example/compose\.yaml''',
   '''example/.*/application-local\.ya?ml''',
 ]
+# The regexes below match the whole line. By default gitleaks matches them against the secret
+# only, so the badge URL would never match.
+regexTarget = "line"
 regexes = [
   # project badge token of the SonarQube quality gate in the README (badge-only scope)
   '''sonarqube\.sqidram\.com/api/project_badges/[^)\s]*''',

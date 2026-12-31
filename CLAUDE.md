@@ -147,6 +147,10 @@ relations.
 
 ## Tooling notes
 
+- Project skills live in `.claude/skills/`: `verify` (all the checks before "done"),
+  `new-module`, `new-arch-rule`, `new-search-backend`, `docs-page`, `dependency-update`. Use
+  them; keep them in step with these rules when a rule changes.
+
 - The machine is Windows; the shell is Git Bash. In a bash heredoc, `\\` becomes `\`: write
   scripts to a file instead.
 - Docker Desktop may be stopped: say so when a check (Semgrep, the example with Keycloak) could

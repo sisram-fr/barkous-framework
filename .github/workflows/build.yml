@@ -71,6 +71,9 @@ jobs:
     name: Build and tests
     runs-on: ubuntu-24.04
     timeout-minutes: 40
+    outputs:
+      # OK or ERROR, read on the server after the analysis (develop only). Empty otherwise.
+      quality-gate: ${{ steps.gate.outputs.status }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -119,6 +122,23 @@ jobs:
           cf-access-client-id: ${{ secrets.CF_ACCESS_CLIENT_ID }}
           cf-access-client-secret: ${{ secrets.CF_ACCESS_CLIENT_SECRET }}
 
+      # For the README badge, drawn by the "badge" job. The tunnel is still open.
+      - name: Quality gate status
+        id: gate
+        if: steps.sonar.outputs.state == 'ready'
+        continue-on-error: true
+        env:
+          SONAR_TOKEN: ${{ secrets.SONAR_TOKEN }}
+        run: |
+          key=$(grep '^projectKey=' build/sonar/report-task.txt | cut -d= -f2-)
+          # Basic authentication: the token is the user name, the password is empty
+          auth=$(printf '%s:' "$SONAR_TOKEN" | base64 -w0)
+          status=$(curl -sSf --max-time 30 -H "Authorization: Basic ${auth}" --get \
+            --data-urlencode "projectKey=${key}" http://127.0.0.1:9000/api/qualitygates/project_status \
+            | jq -r '.projectStatus.status // empty')
+          echo "Quality gate: ${status:-unknown}"
+          echo "status=${status}" >> "$GITHUB_OUTPUT"
+
       - name: Sections of the quality report
         if: always()
         env:
@@ -159,6 +179,28 @@ jobs:
             **/build/reports/tests/
             **/build/reports/jacoco/test/html/
           retention-days: 7
+
+  # SonarQube is behind Cloudflare Access: GitHub cannot fetch its badge. This job draws the badge
+  # and pushes it to the "badges" branch (that file only). It may write to the repository, so it
+  # gets no secret: the status comes from the build job.
+  badge:
+    name: Quality gate badge
+    needs: test
+    if: github.event_name == 'push' && github.ref == 'refs/heads/develop' && needs.test.outputs.quality-gate != ''
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          sparse-checkout: .github/scripts
+          persist-credentials: false
+      - name: Draw and push the badge
+        env:
+          STATUS: ${{ needs.test.outputs.quality-gate }}
+          GITHUB_TOKEN: ${{ github.token }}
+        run: bash .github/scripts/sonar_badge.sh
 
   semgrep:
     permissions:

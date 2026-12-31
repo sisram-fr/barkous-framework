@@ -533,6 +533,11 @@ the job opens a local tunnel with `cloudflared access tcp` and a service token, 
 [`.github/actions/sonarqube`](.github/actions/sonarqube/action.yml). When a secret is missing (a
 fork, Dependabot), the analysis is skipped.
 
+The README badge shows the quality gate of `develop`. GitHub cannot fetch the badge of SonarQube
+behind Cloudflare Access, so the build reads the quality gate through the tunnel. Then the job
+**Quality gate badge** draws `quality-gate.svg` and pushes it to the `badges` branch. That branch
+holds this file only. The job may write to the repository, so it gets no secret.
+
 The SonarQube section of the quality report gives the result of the quality gate, the failed
 conditions, the main measures (issues, security hotspots, coverage, duplications, lines of code)
 and a link to the dashboard. It never blocks.
@@ -584,8 +589,8 @@ Project: [github.com/sisram-fr/barkous-framework](https://github.com/sisram-fr/b
 
 <p align="right">(<a href="#readme-top">back to top</a>)</p>
 
-[sonarqube-shield]: https://sonarqube.sqidram.com/api/project_badges/quality_gate?project=fr.sisram.barkousframework%3Abarkousframework-parent&token=REMOVED_BADGE_TOKEN
-[sonarqube-url]: https://sonarqube.sqidram.com/dashboard?id=fr.sisram.barkousframework%3Abarkousframework-parent
+[sonarqube-shield]: https://raw.githubusercontent.com/sisram-fr/barkous-framework/badges/quality-gate.svg
+[sonarqube-url]: https://sonarqube.sqidram.com/dashboard?id=com.sqidram.barkousframework%3Abarkous-framework
 [jenkins-shield]: https://jenkins.sqidram.com/buildStatus/icon?job=barkous-framework%2Fmain
 [jenkins-url]: https://jenkins.sqidram.com/job/barkous-framework/
 [linkedin-shield]: https://img.shields.io/badge/-LinkedIn-black.svg?style=for-the-badge&logo=linkedin&colorB=555

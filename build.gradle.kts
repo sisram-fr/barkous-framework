@@ -5,7 +5,7 @@ plugins {
 
 sonar {
     properties {
-        property("sonar.projectKey", "fr.sisram.barkousframework:barkousframework-parent")
+        property("sonar.projectKey", "com.sqidram.barkousframework:barkous-framework")
         property("sonar.projectName", "barkous-framework")
     }
 }

@@ -12,8 +12,19 @@ Cette page ajoute Barkous à une application Spring Boot.
 
 == Récupérer les bibliothèques
 
-Barkous n'est pas encore sur Maven Central.
-Construisez-le une fois et installez-le dans votre dépôt Maven local :
+Chaque version de Barkous est publiée sur GitHub Packages, dans le dépôt Maven
+`https://maven.pkg.github.com/sisram-fr/barkous-framework`.
+Les versions sont listées sur la https://github.com/sisram-fr/barkous-framework/releases[page des releases].
+
+GitHub Packages demande un jeton, même pour télécharger un paquet public.
+Créez un jeton d'accès personnel (classic) avec le seul droit `read:packages`, et gardez-le hors de votre projet :
+
+* Gradle : dans `~/.gradle/gradle.properties`, sous `gpr.user` (votre nom d'utilisateur GitHub) et `gpr.key` (le jeton).
+* Maven : dans `~/.m2/settings.xml`, dans un `<server>` d'id `github`.
+
+Dans un workflow GitHub Actions, `GITHUB_TOKEN` suffit quand le job a `packages: read`.
+
+Pour essayer une version pas encore publiée, construisez Barkous et installez-le dans votre dépôt Maven local, puis ajoutez `mavenLocal()` aux dépôts de votre application :
 
 [source,shell]
 ----
@@ -21,8 +32,6 @@ git clone https://github.com/sisram-fr/barkous-framework.git
 cd barkous-framework
 ./gradlew publishToMavenLocal
 ----
-
-Ajoutez ensuite `mavenLocal()` aux dépôts de votre application.
 
 == Ajouter le starter
 
@@ -35,7 +44,13 @@ Une fonctionnalité apporte son starter Spring Boot avec elle :
 ----
 repositories {
     mavenCentral()
-    mavenLocal()
+    maven {
+        url = uri("https://maven.pkg.github.com/sisram-fr/barkous-framework")
+        credentials {
+            username = providers.gradleProperty("gpr.user").orNull ?: System.getenv("GITHUB_ACTOR")
+            password = providers.gradleProperty("gpr.key").orNull ?: System.getenv("GITHUB_TOKEN")
+        }
+    }
 }
 
 dependencies {
@@ -54,6 +69,20 @@ dependencies {
 
 Les bibliothèques de chaque fonctionnalité sont des dépendances optionnelles du starter.
 Ajoutez le starter, puis les starters Spring Boot des fonctionnalités utilisées : Barkous active ce qu'il trouve.
+
+Déclarez le dépôt ; son id correspond au `<server>` de votre `settings.xml` :
+
+[source,xml]
+----
+<repositories>
+  <repository>
+    <id>github</id>
+    <url>https://maven.pkg.github.com/sisram-fr/barkous-framework</url>
+  </repository>
+</repositories>
+----
+
+Ajoutez ensuite les dépendances :
 
 [source,xml,subs=attributes+]
 ----
